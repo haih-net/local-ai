@@ -1,0 +1,1316 @@
+// @vitest-environment node
+
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createClient } from 'graphql-ws'
+import type { Knex } from 'knex'
+
+import { createCoreServer } from './createCoreServer'
+import { createDatabase } from './database'
+
+/** Поднимает локальный каталог моделей с заданным context_length. */
+async function startModelCatalog(
+  contextLength: number,
+): Promise<{ readonly baseUrl: string; readonly close: () => Promise<void> }> {
+  const server = createServer((request, response) => {
+    if (request.url === '/v1/models') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(
+        JSON.stringify({
+          data: [{ id: 'local-model', context_length: contextLength }],
+        }),
+      )
+      return
+    }
+    response.writeHead(404).end()
+  })
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const address = server.address() as AddressInfo
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}/v1`,
+    close: async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    },
+  }
+}
+
+/** Создаёт отдельную SQLite-базу в памяти для изолированного теста. */
+function createInMemoryDatabase(): Knex {
+  vi.stubEnv('DATABASE_CLIENT', 'sqlite')
+  vi.stubEnv('DATABASE_FILENAME', ':memory:')
+  return createDatabase()
+}
+
+/** Создаёт конфигурацию и агента через GraphQL и возвращает его идентификатор. */
+async function createTestAgent(endpoint: string): Promise<string> {
+  const configuration = await queryGraphql<{
+    readonly createAgentConfig: { readonly id: string }
+  }>(
+    endpoint,
+    `mutation($configText: String!) {
+      createAgentConfig(
+        name: "Основная конфигурация"
+        folder: ".codex"
+        configText: $configText
+      ) { id }
+    }`,
+    { configText: 'model = "gpt-5"\n' },
+  )
+
+  const data = await queryGraphql<{
+    readonly createAgent: { readonly id: string }
+  }>(
+    endpoint,
+    `mutation($configId: String!) {
+      createAgent(name: "Тестовый агент", configId: $configId) { id }
+    }`,
+    { configId: configuration.createAgentConfig.id },
+  )
+
+  return data.createAgent.id
+}
+
+interface GraphqlResponse<T> {
+  readonly data?: T
+  readonly errors?: ReadonlyArray<{ readonly message: string }>
+}
+
+interface TaskView {
+  readonly id: string
+  readonly status: string
+  readonly result: string | null
+}
+
+/** Выполняет HTTP-операцию GraphQL и возвращает типизированный ответ теста. */
+async function queryGraphql<T>(
+  endpoint: string,
+  query: string,
+  variables: Record<string, unknown> = {},
+): Promise<T> {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ query, variables }),
+  })
+
+  const body = (await response.json()) as GraphqlResponse<T>
+  if (!response.ok || body.errors !== undefined) {
+    throw new Error(body.errors?.[0]?.message ?? `HTTP ${response.status}`)
+  }
+  if (body.data === undefined) {
+    throw new Error('GraphQL не вернул data')
+  }
+  return body.data
+}
+
+/** Создаёт исполняемый Codex-заглушку для API-сценариев без сетевой модели. */
+async function createFakeCodex(directory: string): Promise<string> {
+  const binary = join(directory, 'fake-codex')
+  await writeFile(
+    binary,
+    `#!/usr/bin/env node
+const readline = require('node:readline')
+
+function send(value) {
+  process.stdout.write(JSON.stringify(value) + '\\n')
+}
+
+function complete(threadId, prompt) {
+  if (prompt === 'CANCEL') return
+
+  send({
+    method: 'item/agentMessage/delta',
+    params: { threadId, turnId: 'api-turn', itemId: 'answer', delta: prompt === 'STREAM' ? 'Часть ' : 'API ' },
+  })
+  const finish = () => {
+    if (prompt === 'STREAM') {
+      send({
+        method: 'item/agentMessage/delta',
+        params: { threadId, turnId: 'api-turn', itemId: 'answer', delta: 'ответа' },
+      })
+    }
+    send({
+      method: 'item/completed',
+      params: {
+        threadId,
+        turnId: 'api-turn',
+        item: { id: 'answer', type: 'agentMessage', text: prompt === 'STREAM' ? 'Часть ответа' : 'API ответ' },
+      },
+    })
+    if (prompt === 'STREAM' || prompt === 'EXTERNAL') {
+      send({
+        method: 'thread/tokenUsage/updated',
+        params: {
+          threadId,
+          turnId: 'api-turn',
+          tokenUsage: {
+            total: { totalTokens: 27896, inputTokens: 27600, cachedInputTokens: 26500, cacheWriteInputTokens: 0, outputTokens: 296, reasoningOutputTokens: 160 },
+            last: { totalTokens: 27896, inputTokens: 27600, cachedInputTokens: 26500, cacheWriteInputTokens: 0, outputTokens: 296, reasoningOutputTokens: 160 },
+            modelContextWindow: prompt === 'EXTERNAL' ? 258400 : 122000,
+          },
+        },
+      })
+    }
+    send({
+      method: 'turn/completed',
+      params: { threadId, turn: { id: 'api-turn', status: 'completed', error: null } },
+    })
+  }
+  if (prompt === 'STREAM') {
+    setTimeout(finish, 500)
+  } else {
+    finish()
+  }
+}
+
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  const message = JSON.parse(line)
+  if (message.method === 'initialize') {
+    send({ id: message.id, result: {} })
+    return
+  }
+  if (message.method === 'thread/start') {
+    send({ id: message.id, result: { thread: { id: 'api-thread' } } })
+    return
+  }
+  if (message.method === 'thread/resume') {
+    send({ id: message.id, result: { thread: { id: message.params.threadId } } })
+    return
+  }
+  if (message.method === 'turn/start') {
+    send({ id: message.id, result: { turn: { id: 'api-turn' } } })
+    complete(message.params.threadId, message.params.input[0].text)
+    return
+  }
+  if (message.method === 'turn/interrupt') {
+    send({ id: message.id, result: {} })
+  }
+})
+`,
+    'utf8',
+  )
+  await chmod(binary, 0o755)
+  return binary
+}
+
+interface MessageInvocationView {
+  readonly id: string
+  readonly status: string
+  readonly result: string | null
+}
+
+interface StreamedActivityEvent {
+  readonly sequence: number
+  readonly type: string
+  readonly payload: Record<string, unknown>
+}
+
+/** Разбирает кадры SSE с событиями агента в массив объектов. */
+function parseSseEvents(body: string): StreamedActivityEvent[] {
+  return body.split('\n\n').flatMap((frame) =>
+    frame
+      .split('\n')
+      .filter((line) => line.startsWith('data: '))
+      .map((line) => JSON.parse(line.slice(6)) as StreamedActivityEvent),
+  )
+}
+
+/** Ждёт, пока прямой вызов сообщения перейдёт в указанный статус. */
+async function waitForInvocationStatus(
+  endpoint: string,
+  invocationId: string,
+  status: string,
+): Promise<MessageInvocationView> {
+  const deadline = Date.now() + 3_000
+  while (Date.now() < deadline) {
+    const data = await queryGraphql<{
+      readonly agentMessageInvocation: MessageInvocationView | null
+    }>(
+      endpoint,
+      `query($id: String!) {
+        agentMessageInvocation(id: $id) { id status result }
+      }`,
+      { id: invocationId },
+    )
+
+    if (data.agentMessageInvocation?.status === status) {
+      return data.agentMessageInvocation
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  throw new Error(`Вызов ${invocationId} не перешёл в ${status}`)
+}
+
+/** Ждёт окончания хода, не опираясь на фиксированную задержку процесса. */
+async function waitForTaskStatus(
+  endpoint: string,
+  taskId: string,
+  status: string,
+): Promise<TaskView> {
+  const deadline = Date.now() + 2_000
+  while (Date.now() < deadline) {
+    const data = await queryGraphql<{ readonly agentTask: TaskView | null }>(
+      endpoint,
+      'query($id: String!) { agentTask(id: $id) { id status result } }',
+      { id: taskId },
+    )
+
+    if (data.agentTask?.status === status) {
+      return data.agentTask
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  throw new Error(`Задача ${taskId} не перешла в ${status}`)
+}
+
+describe('GraphQL API агентов', () => {
+  it('отдаёт ответ сообщения через GraphQL и SSE, не создавая задачу', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-message-'))
+    const binary = await createFakeCodex(root)
+    const server = await createCoreServer({
+      port: 0,
+      pluginsRoot: root,
+      watchPlugins: false,
+      dataDir: join(root, 'data'),
+      rootDirectory: root,
+      database: createInMemoryDatabase(),
+      codex: { binary },
+    })
+
+    const endpoint = `${server.url}/api/graphql`
+    const agentId = await createTestAgent(endpoint)
+    const wsClient = createClient({
+      url: server.websocketUrl,
+      retryAttempts: 0,
+    })
+
+    try {
+      const connected = new Promise<void>((resolve) => {
+        wsClient.on('connected', () => resolve())
+      })
+
+      const activity = new Promise<
+        ReadonlyArray<{
+          readonly type: string
+          readonly conversationId?: string
+          readonly payload: { readonly content?: string }
+        }>
+      >((resolve, reject) => {
+        const events: Array<{
+          readonly type: string
+          readonly conversationId?: string
+          readonly payload: { readonly content?: string }
+        }> = []
+
+        const dispose = wsClient.subscribe<{
+          readonly agentActivity: {
+            readonly type: string
+            readonly conversationId: string | null
+            readonly payload: { readonly content?: string }
+          }
+        }>(
+          {
+            query: `subscription {
+              agentActivity { type conversationId payload }
+            }`,
+          },
+          {
+            next: (message) => {
+              const event = message.data?.agentActivity
+              if (event === undefined) {
+                return
+              }
+              events.push({
+                type: event.type,
+                ...(event.conversationId === null
+                  ? {}
+                  : { conversationId: event.conversationId }),
+                payload: event.payload,
+              })
+              if (
+                events.filter((item) => item.type === 'MESSAGE_COMPLETED')
+                  .length === 2
+              ) {
+                dispose()
+                resolve(events)
+              }
+            },
+            error: reject,
+            complete: () => undefined,
+          },
+        )
+      })
+
+      await connected
+
+      const graphReply = await queryGraphql<{
+        readonly sendAgentMessage: {
+          readonly content: string
+          readonly conversationId: string
+        }
+      }>(
+        endpoint,
+        `mutation($message: String!, $providerId: String!) {
+          sendAgentMessage(
+            providerId: $providerId
+            conversationId: "graph-chat"
+            message: $message
+          ) { content conversationId }
+        }`,
+        { message: 'STREAM', providerId: agentId },
+      )
+
+      expect(graphReply.sendAgentMessage).toEqual({
+        content: 'Часть ответа',
+        conversationId: 'graph-chat',
+      })
+
+      const streamResponse = await fetch(`${server.url}/agents/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          providerId: agentId,
+          conversationId: 'http-chat',
+          message: 'STREAM',
+        }),
+      })
+
+      expect(streamResponse.status).toBe(200)
+      expect(streamResponse.headers.get('content-type')).toContain(
+        'text/event-stream',
+      )
+      const streamBody = await streamResponse.text()
+      const streamEvents = streamBody.split('\n\n').flatMap((frame) =>
+        frame
+          .split('\n')
+          .filter((line) => line.startsWith('data: '))
+          .map(
+            (line) =>
+              JSON.parse(line.slice(6)) as {
+                readonly type: string
+                readonly conversationId: string
+                readonly payload: { readonly content?: string }
+              },
+          ),
+      )
+
+      expect(streamEvents.map((event) => event.type)).toEqual(
+        expect.arrayContaining([
+          'message.accepted',
+          'turn.started',
+          'item.delta',
+          'item.completed',
+          'token.usage',
+          'turn.completed',
+          'message.completed',
+        ]),
+      )
+      expect(
+        streamEvents.find((event) => event.type === 'token.usage')?.payload,
+      ).toMatchObject({
+        turn: {
+          inputTokens: 27600,
+          cachedInputTokens: 26500,
+          outputTokens: 296,
+          totalTokens: 27896,
+        },
+        context: { tokens: 27600, window: 122000, estimated: false },
+      })
+      expect(streamEvents.at(-1)).toMatchObject({
+        type: 'message.completed',
+        conversationId: 'http-chat',
+        payload: { content: 'Часть ответа' },
+      })
+
+      const wsEvents = await activity
+      expect(
+        wsEvents
+          .filter((event) => event.type === 'MESSAGE_COMPLETED')
+          .map((event) => event.conversationId)
+          .sort(),
+      ).toEqual(['graph-chat', 'http-chat'])
+      expect(wsEvents.some((event) => event.type === 'TURN_STARTED')).toBe(true)
+      expect(wsEvents.some((event) => event.type === 'ITEM_DELTA')).toBe(true)
+      expect(wsEvents.some((event) => event.type === 'TOKEN_USAGE')).toBe(true)
+
+      const tasks = await queryGraphql<{
+        readonly agentTasks: readonly unknown[]
+      }>(endpoint, '{ agentTasks { id } }')
+
+      expect(tasks.agentTasks).toEqual([])
+    } finally {
+      await wsClient.dispose()
+      await server.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('создаёт, повторяет и продолжает задачу через единый контракт', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-api-'))
+    const binary = await createFakeCodex(root)
+    const server = await createCoreServer({
+      port: 0,
+      pluginsRoot: root,
+      watchPlugins: false,
+      dataDir: join(root, 'data'),
+      rootDirectory: root,
+      database: createInMemoryDatabase(),
+      codex: { binary },
+    })
+
+    const endpoint = `${server.url}/api/graphql`
+    const agentId = await createTestAgent(endpoint)
+
+    try {
+      const providers = await queryGraphql<{
+        readonly agentProviders: ReadonlyArray<{
+          readonly id: string
+          readonly available: boolean
+        }>
+      }>(endpoint, '{ agentProviders { id available } }')
+
+      expect(providers.agentProviders).toContainEqual({
+        id: agentId,
+        available: true,
+      })
+      expect(providers.agentProviders).toContainEqual({
+        id: 'openrouter',
+        available: false,
+      })
+
+      const createMutation = `mutation($request: String!, $prompt: String!, $providerId: String!) {
+        createAgentTask(clientRequestId: $request, providerId: $providerId, prompt: $prompt) {
+          id status
+        }
+      }`
+
+      const created = await queryGraphql<{
+        readonly createAgentTask: TaskView
+      }>(endpoint, createMutation, {
+        request: 'api-create',
+        prompt: 'OK',
+        providerId: agentId,
+      })
+
+      const completed = await waitForTaskStatus(
+        endpoint,
+        created.createAgentTask.id,
+        'SUCCEEDED',
+      )
+
+      expect(completed.result).toBe('API ответ')
+
+      const duplicate = await queryGraphql<{
+        readonly createAgentTask: TaskView
+      }>(endpoint, createMutation, {
+        request: 'api-create',
+        prompt: 'OK',
+        providerId: agentId,
+      })
+
+      expect(duplicate.createAgentTask.id).toBe(completed.id)
+
+      const continued = await queryGraphql<{
+        readonly continueAgentTask: TaskView
+      }>(
+        endpoint,
+        `mutation($id: String!, $request: String!) {
+          continueAgentTask(clientRequestId: $request, taskId: $id, prompt: "Ещё") { id status }
+        }`,
+        { id: completed.id, request: 'api-continue' },
+      )
+
+      expect(continued.continueAgentTask.id).toBe(completed.id)
+      await waitForTaskStatus(endpoint, completed.id, 'SUCCEEDED')
+
+      const events = await queryGraphql<{
+        readonly agentTaskEvents: ReadonlyArray<{
+          readonly sequence: number
+          readonly type: string
+        }>
+      }>(
+        endpoint,
+        `query($id: String!) {
+          agentTaskEvents(taskId: $id, afterSequence: 0, limit: 100) { sequence type }
+        }`,
+        { id: completed.id },
+      )
+
+      expect(events.agentTaskEvents.length).toBeGreaterThan(3)
+      expect(events.agentTaskEvents.map((event) => event.sequence)).toEqual(
+        [...events.agentTaskEvents]
+          .map((event) => event.sequence)
+          .sort((left, right) => left - right),
+      )
+
+      const firstSequence = events.agentTaskEvents[0]?.sequence
+      expect(firstSequence).toBeDefined()
+      const subscribedSequence = new Promise<number>((resolve, reject) => {
+        const client = createClient({
+          url: server.websocketUrl,
+          retryAttempts: 0,
+        })
+
+        const dispose = client.subscribe<{
+          agentTaskEvents: { sequence: number }
+        }>(
+          {
+            query: `subscription($id: String!, $after: Int!) {
+              agentTaskEvents(taskId: $id, afterSequence: $after) { sequence }
+            }`,
+            variables: { id: completed.id, after: firstSequence ?? 0 },
+          },
+          {
+            next: (message) => {
+              const sequence = message.data?.agentTaskEvents.sequence
+              if (sequence !== undefined) {
+                void dispose()
+                void client.dispose()
+                resolve(sequence)
+              }
+            },
+            error: reject,
+            complete: () => undefined,
+          },
+        )
+      })
+
+      await expect(subscribedSequence).resolves.toBe((firstSequence ?? 0) + 1)
+    } finally {
+      await server.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('отдаёт фронту assistant.delta до завершения задачи Codex', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-stream-'))
+    const binary = await createFakeCodex(root)
+    const server = await createCoreServer({
+      port: 0,
+      pluginsRoot: root,
+      watchPlugins: false,
+      dataDir: join(root, 'data'),
+      rootDirectory: root,
+      database: createInMemoryDatabase(),
+      codex: { binary },
+    })
+
+    const endpoint = `${server.url}/api/graphql`
+    const agentId = await createTestAgent(endpoint)
+
+    try {
+      const created = await queryGraphql<{
+        readonly createAgentTask: TaskView
+      }>(
+        endpoint,
+        `mutation {
+          createAgentTask(clientRequestId: "stream-create", providerId: "${agentId}", prompt: "STREAM") { id status }
+        }`,
+      )
+
+      const taskId = created.createAgentTask.id
+      const streamedDelta = new Promise<{
+        readonly text: string
+        readonly status: string
+      }>((resolve, reject) => {
+        const client = createClient({
+          url: server.websocketUrl,
+          retryAttempts: 0,
+        })
+
+        let disposed = false
+        const dispose = client.subscribe<{
+          agentTaskEvents: { type: string; payload: { text?: string } }
+        }>(
+          {
+            query: `subscription($id: String!, $after: Int!) {
+              agentTaskEvents(taskId: $id, afterSequence: $after) {
+                type
+                payload
+              }
+            }`,
+            variables: { id: taskId, after: 0 },
+          },
+          {
+            next: (message) => {
+              const event = message.data?.agentTaskEvents
+              if (disposed || event?.type !== 'assistant.delta') {
+                return
+              }
+              disposed = true
+              void queryGraphql<{
+                readonly agentTask: TaskView | null
+              }>(
+                endpoint,
+                'query($id: String!) { agentTask(id: $id) { id status result } }',
+                { id: taskId },
+              )
+                .then((data) => {
+                  resolve({
+                    text: event.payload.text ?? '',
+                    status: data.agentTask?.status ?? 'missing',
+                  })
+                })
+                .catch(reject)
+                .finally(() => {
+                  void dispose()
+                  void client.dispose()
+                })
+            },
+            error: reject,
+            complete: () => undefined,
+          },
+        )
+      })
+
+      await expect(streamedDelta).resolves.toEqual({
+        text: 'Часть ',
+        status: 'RUNNING',
+      })
+      await expect(
+        waitForTaskStatus(endpoint, taskId, 'SUCCEEDED'),
+      ).resolves.toMatchObject({
+        result: 'Часть ответа',
+      })
+    } finally {
+      await server.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('передаёт отмену активному процессу через runtime', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-cancel-'))
+    const binary = await createFakeCodex(root)
+    const server = await createCoreServer({
+      port: 0,
+      pluginsRoot: root,
+      watchPlugins: false,
+      dataDir: join(root, 'data'),
+      rootDirectory: root,
+      database: createInMemoryDatabase(),
+      codex: { binary },
+    })
+
+    const endpoint = `${server.url}/api/graphql`
+    const agentId = await createTestAgent(endpoint)
+
+    try {
+      const created = await queryGraphql<{
+        readonly createAgentTask: TaskView
+      }>(
+        endpoint,
+        `mutation {
+          createAgentTask(clientRequestId: "cancel-create", providerId: "${agentId}", prompt: "CANCEL") { id status }
+        }`,
+      )
+
+      await waitForTaskStatus(endpoint, created.createAgentTask.id, 'RUNNING')
+      const cancelled = await queryGraphql<{
+        readonly cancelAgentTask: TaskView
+      }>(
+        endpoint,
+        `mutation($id: String!) {
+          cancelAgentTask(clientRequestId: "cancel-command", taskId: $id) { id status }
+        }`,
+        { id: created.createAgentTask.id },
+      )
+
+      expect(cancelled.cancelAgentTask.status).toBe('CANCELLED')
+    } finally {
+      await server.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('не отменяет прямой вызов при обрыве SSE и отдаёт пропущенный хвост', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-disconnect-'))
+    const binary = await createFakeCodex(root)
+    const server = await createCoreServer({
+      port: 0,
+      pluginsRoot: root,
+      watchPlugins: false,
+      dataDir: join(root, 'data'),
+      rootDirectory: root,
+      database: createInMemoryDatabase(),
+      codex: { binary },
+    })
+
+    const endpoint = `${server.url}/api/graphql`
+    const agentId = await createTestAgent(endpoint)
+
+    try {
+      const controller = new AbortController()
+      const response = await fetch(`${server.url}/agents/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          providerId: agentId,
+          conversationId: 'drop-chat',
+          message: 'STREAM',
+          clientRequestId: 'drop-invocation',
+        }),
+        signal: controller.signal,
+      })
+
+      expect(response.status).toBe(200)
+      const reader = response.body?.getReader()
+      expect(reader).toBeDefined()
+      const decoder = new TextDecoder()
+      let received = ''
+      while (!received.includes('data: ') && reader !== undefined) {
+        const chunk = await reader.read()
+        if (chunk.done) {
+          break
+        }
+        received += decoder.decode(chunk.value, { stream: true })
+      }
+      const firstEvent = parseSseEvents(received)[0]
+      expect(firstEvent?.type).toBe('message.accepted')
+      const lastSeenSequence = firstEvent?.sequence ?? 0
+
+      controller.abort()
+      await reader?.cancel().catch(() => undefined)
+
+      const completed = await waitForInvocationStatus(
+        endpoint,
+        'drop-invocation',
+        'SUCCEEDED',
+      )
+
+      expect(completed.result).toBe('Часть ответа')
+
+      const resumed = await fetch(
+        `${server.url}/agents/invocations/drop-invocation/stream?afterSequence=${lastSeenSequence}`,
+      )
+
+      expect(resumed.status).toBe(200)
+      const tail = parseSseEvents(await resumed.text())
+
+      expect(tail.length).toBeGreaterThan(0)
+      expect(tail.every((event) => event.sequence > lastSeenSequence)).toBe(
+        true,
+      )
+      expect(tail.at(-1)).toMatchObject({
+        type: 'message.completed',
+        payload: { content: 'Часть ответа' },
+      })
+    } finally {
+      await server.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('догружает таск-менеджеру пропущенные события agentActivity по afterSequence', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-replay-'))
+    const binary = await createFakeCodex(root)
+    const server = await createCoreServer({
+      port: 0,
+      pluginsRoot: root,
+      watchPlugins: false,
+      dataDir: join(root, 'data'),
+      rootDirectory: root,
+      database: createInMemoryDatabase(),
+      codex: { binary },
+    })
+
+    const endpoint = `${server.url}/api/graphql`
+    const agentId = await createTestAgent(endpoint)
+
+    let wsClient: ReturnType<typeof createClient> | undefined
+
+    try {
+      const response = await fetch(`${server.url}/agents/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          providerId: agentId,
+          conversationId: 'replay-chat',
+          message: 'API',
+          clientRequestId: 'replay-invocation',
+        }),
+      })
+
+      const streamEvents = parseSseEvents(await response.text())
+      const skippedSequence = streamEvents[0]?.sequence ?? 0
+
+      wsClient = createClient({
+        url: server.websocketUrl,
+        lazy: false,
+        retryAttempts: 0,
+      })
+      const connectedClient = wsClient
+      await new Promise<void>((resolve) => {
+        connectedClient.on('connected', () => resolve())
+      })
+
+      const replayed = await new Promise<
+        ReadonlyArray<{ readonly sequence: number; readonly type: string }>
+      >((resolve, reject) => {
+        const events: Array<{
+          readonly sequence: number
+          readonly type: string
+        }> = []
+
+        const dispose = connectedClient.subscribe<{
+          readonly agentActivity: {
+            readonly sequence: number
+            readonly type: string
+          }
+        }>(
+          {
+            query: `subscription($after: Int!) {
+              agentActivity(afterSequence: $after) { sequence type }
+            }`,
+            variables: { after: skippedSequence },
+          },
+          {
+            next: (message) => {
+              const event = message.data?.agentActivity
+              if (event === undefined) {
+                return
+              }
+              events.push(event)
+              if (event.type === 'MESSAGE_COMPLETED') {
+                dispose()
+                resolve(events)
+              }
+            },
+            error: reject,
+            complete: () => undefined,
+          },
+        )
+      })
+
+      expect(replayed.length).toBeGreaterThan(0)
+      expect(replayed.every((event) => event.sequence > skippedSequence)).toBe(
+        true,
+      )
+      expect(replayed.at(-1)?.type).toBe('MESSAGE_COMPLETED')
+    } finally {
+      await wsClient?.dispose()
+      await server.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('отменяет прямой вызов отдельной GraphQL-командой', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-message-cancel-'))
+    const binary = await createFakeCodex(root)
+    const server = await createCoreServer({
+      port: 0,
+      pluginsRoot: root,
+      watchPlugins: false,
+      dataDir: join(root, 'data'),
+      rootDirectory: root,
+      database: createInMemoryDatabase(),
+      codex: { binary },
+    })
+
+    const endpoint = `${server.url}/api/graphql`
+    const agentId = await createTestAgent(endpoint)
+
+    try {
+      const response = await fetch(`${server.url}/agents/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          providerId: agentId,
+          conversationId: 'cancel-chat',
+          message: 'CANCEL',
+          clientRequestId: 'cancel-invocation',
+        }),
+      })
+
+      const reader = response.body?.getReader()
+      expect(reader).toBeDefined()
+      const decoder = new TextDecoder()
+      let received = ''
+      while (!received.includes('data: ') && reader !== undefined) {
+        const chunk = await reader.read()
+        if (chunk.done) {
+          break
+        }
+        received += decoder.decode(chunk.value, { stream: true })
+      }
+
+      const running = await waitForInvocationStatus(
+        endpoint,
+        'cancel-invocation',
+        'RUNNING',
+      )
+
+      expect(running.id).toBe('cancel-invocation')
+
+      const cancelled = await queryGraphql<{
+        readonly cancelAgentMessage: MessageInvocationView
+      }>(
+        endpoint,
+        `mutation {
+          cancelAgentMessage(invocationId: "cancel-invocation") {
+            id
+            status
+          }
+        }`,
+      )
+
+      expect(cancelled.cancelAgentMessage.status).toBe('CANCELLED')
+
+      while (reader !== undefined) {
+        const chunk = await reader.read()
+        if (chunk.done) {
+          break
+        }
+        received += decoder.decode(chunk.value, { stream: true })
+      }
+      received += decoder.decode()
+      const events = parseSseEvents(received)
+
+      expect(events.at(-1)).toMatchObject({
+        type: 'message.failed',
+        payload: { code: 'cancelled' },
+      })
+    } finally {
+      await server.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('повторяет прямой вызов по clientRequestId идемпотентно', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-idempotent-'))
+    const binary = await createFakeCodex(root)
+    const server = await createCoreServer({
+      port: 0,
+      pluginsRoot: root,
+      watchPlugins: false,
+      dataDir: join(root, 'data'),
+      rootDirectory: root,
+      database: createInMemoryDatabase(),
+      codex: { binary },
+    })
+
+    const endpoint = `${server.url}/api/graphql`
+    const agentId = await createTestAgent(endpoint)
+    const mutation = `mutation($request: String!, $message: String!, $providerId: String!) {
+      sendAgentMessage(
+        clientRequestId: $request
+        providerId: $providerId
+        message: $message
+      ) { content invocationId }
+    }`
+
+    try {
+      const [first, second] = await Promise.all([
+        queryGraphql<{
+          readonly sendAgentMessage: {
+            readonly content: string
+            readonly invocationId: string
+          }
+        }>(endpoint, mutation, {
+          request: 'repeat-message',
+          message: 'STREAM',
+          providerId: agentId,
+        }),
+        queryGraphql<{
+          readonly sendAgentMessage: {
+            readonly content: string
+            readonly invocationId: string
+          }
+        }>(endpoint, mutation, {
+          request: 'repeat-message',
+          message: 'STREAM',
+          providerId: agentId,
+        }),
+      ])
+
+      expect(first.sendAgentMessage).toEqual(second.sendAgentMessage)
+      expect(first.sendAgentMessage).toEqual({
+        content: 'Часть ответа',
+        invocationId: 'repeat-message',
+      })
+
+      await expect(
+        queryGraphql(endpoint, mutation, {
+          request: 'repeat-message',
+          message: 'Другое сообщение',
+          providerId: agentId,
+        }),
+      ).rejects.toThrow('clientRequestId уже использован')
+    } finally {
+      await server.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('берёт окно внешнего провайдера из каталога и не показывает 258400', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-catalog-'))
+    const binary = await createFakeCodex(root)
+    const catalog = await startModelCatalog(100_000)
+    const server = await createCoreServer({
+      port: 0,
+      pluginsRoot: root,
+      watchPlugins: false,
+      rootDirectory: root,
+      database: createInMemoryDatabase(),
+      codex: { binary },
+    })
+
+    const endpoint = `${server.url}/api/graphql`
+
+    try {
+      const configuration = await queryGraphql<{
+        readonly createAgentConfig: { readonly id: string }
+      }>(
+        endpoint,
+        `mutation($configText: String!) {
+          createAgentConfig(
+            name: "Внешний провайдер"
+            folder: ".codex"
+            configText: $configText
+          ) { id }
+        }`,
+        {
+          configText: [
+            'model = "local-model"',
+            'model_provider = "local"',
+            '',
+            '[model_providers.local]',
+            'name = "Local"',
+            `base_url = "${catalog.baseUrl}"`,
+            'wire_api = "responses"',
+          ].join('\n'),
+        },
+      )
+
+      const agent = await queryGraphql<{
+        readonly createAgent: { readonly id: string }
+      }>(
+        endpoint,
+        `mutation($configId: String!) {
+          createAgent(name: "Агент каталога", configId: $configId) { id }
+        }`,
+        { configId: configuration.createAgentConfig.id },
+      )
+
+      const response = await fetch(`${server.url}/agents/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          providerId: agent.createAgent.id,
+          conversationId: 'catalog-chat',
+          message: 'EXTERNAL',
+        }),
+      })
+
+      expect(response.status).toBe(200)
+      const events = parseSseEvents(await response.text())
+      const tokenEvent = events.find((event) => event.type === 'token.usage')
+
+      expect(tokenEvent?.payload).toMatchObject({
+        context: { tokens: 27600, window: 95_000, estimated: false },
+      })
+    } finally {
+      await server.close()
+      await catalog.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('объявляет значение TOKEN_USAGE в enum AgentActivityType', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-enum-'))
+    const server = await createCoreServer({
+      port: 0,
+      pluginsRoot: root,
+      watchPlugins: false,
+      rootDirectory: root,
+      database: createInMemoryDatabase(),
+    })
+
+    try {
+      const data = await queryGraphql<{
+        readonly __type: {
+          readonly enumValues: ReadonlyArray<{ readonly name: string }>
+        } | null
+      }>(
+        `${server.url}/api/graphql`,
+        '{ __type(name: "AgentActivityType") { enumValues { name } } }',
+      )
+
+      expect(data.__type?.enumValues.map((value) => value.name)).toContain(
+        'TOKEN_USAGE',
+      )
+    } finally {
+      await server.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('доставляет token.usage задачи в agentActivity без дубля через task.event', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-task-tokens-'))
+    const binary = await createFakeCodex(root)
+    const server = await createCoreServer({
+      port: 0,
+      pluginsRoot: root,
+      watchPlugins: false,
+      dataDir: join(root, 'data'),
+      rootDirectory: root,
+      database: createInMemoryDatabase(),
+      codex: { binary },
+    })
+
+    const endpoint = `${server.url}/api/graphql`
+    const agentId = await createTestAgent(endpoint)
+    const wsClient = createClient({
+      url: server.websocketUrl,
+      retryAttempts: 0,
+    })
+
+    interface ActivityEvent {
+      readonly sequence: number
+      readonly type: string
+      readonly source: string
+      readonly providerId: string | null
+      readonly taskId: string | null
+      readonly turnId: string | null
+      readonly payload: Record<string, unknown>
+    }
+
+    try {
+      const connected = new Promise<void>((resolve) => {
+        wsClient.on('connected', () => resolve())
+      })
+
+      const events: ActivityEvent[] = []
+      const dispose = wsClient.subscribe<{
+        readonly agentActivity: ActivityEvent
+      }>(
+        {
+          query: `subscription {
+            agentActivity {
+              sequence
+              type
+              source
+              providerId
+              taskId
+              turnId
+              payload
+            }
+          }`,
+        },
+        {
+          next: (message) => {
+            const event = message.data?.agentActivity
+            if (event !== undefined) {
+              events.push(event)
+            }
+          },
+          error: () => undefined,
+          complete: () => undefined,
+        },
+      )
+
+      await connected
+
+      const created = await queryGraphql<{
+        readonly createAgentTask: TaskView
+      }>(
+        endpoint,
+        `mutation {
+          createAgentTask(clientRequestId: "task-tokens", providerId: "${agentId}", prompt: "STREAM") { id status }
+        }`,
+      )
+
+      const taskId = created.createAgentTask.id
+
+      await expect(
+        waitForTaskStatus(endpoint, taskId, 'SUCCEEDED'),
+      ).resolves.toMatchObject({ result: 'Часть ответа' })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      dispose()
+
+      const tokenEvents = events.filter((event) => event.type === 'TOKEN_USAGE')
+      expect(tokenEvents).toHaveLength(1)
+      expect(tokenEvents[0]).toMatchObject({
+        source: 'TASK',
+        providerId: agentId,
+        taskId,
+        payload: {
+          turn: {
+            inputTokens: 27600,
+            cachedInputTokens: 26500,
+            outputTokens: 296,
+            totalTokens: 27896,
+          },
+          context: { tokens: 27600, window: 122000, estimated: false },
+        },
+      })
+      expect(tokenEvents[0]?.turnId).toBeTruthy()
+      expect(
+        events.some(
+          (event) =>
+            event.type === 'TASK_EVENT' &&
+            event.payload.eventType === 'token.usage',
+        ),
+      ).toBe(false)
+
+      const taskEvents = await queryGraphql<{
+        readonly agentTaskEvents: ReadonlyArray<{ readonly type: string }>
+      }>(
+        endpoint,
+        `query($id: String!) {
+          agentTaskEvents(taskId: $id, afterSequence: 0, limit: 200) { type }
+        }`,
+        { id: taskId },
+      )
+
+      expect(
+        taskEvents.agentTaskEvents.some(
+          (event) => event.type === 'TOKEN_USAGE',
+        ),
+      ).toBe(false)
+    } finally {
+      await wsClient.dispose()
+      await server.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('поднимает API задач с пустым runtime при повреждённом файле состояния', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-state-'))
+    const dataDir = join(root, 'data')
+    const binary = await createFakeCodex(root)
+    await mkdir(join(dataDir, 'agents'), { recursive: true })
+    await writeFile(join(dataDir, 'agents', 'state.json'), '{broken', 'utf8')
+    const errorLog = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+
+    const server = await createCoreServer({
+      port: 0,
+      pluginsRoot: root,
+      watchPlugins: false,
+      dataDir,
+      rootDirectory: root,
+      database: createInMemoryDatabase(),
+      codex: { binary },
+    })
+
+    try {
+      const data = await queryGraphql<{
+        readonly agentTasks: readonly unknown[]
+      }>(`${server.url}/api/graphql`, '{ agentTasks { id } }')
+
+      expect(data.agentTasks).toEqual([])
+      expect(errorLog).toHaveBeenCalled()
+    } finally {
+      errorLog.mockRestore()
+      await server.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+})

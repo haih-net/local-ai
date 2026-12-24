@@ -1,0 +1,7 @@
+allowBuilds:
+  '@apollo/protobufjs': true
+  esbuild: true
+
+minimumReleaseAgeExclude:
+  - vite@8.4.6
+  - katex@0.19.2

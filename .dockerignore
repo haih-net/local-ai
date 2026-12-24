@@ -1,0 +1,15 @@
+.git
+node_modules
+dist
+storybook-static
+coverage
+playwright-report
+test-results
+.playwright-mcp
+storage
+.codex
+.env*
+!.env.example
+*.log
+*.tsbuildinfo
+.eslintcache

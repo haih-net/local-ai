@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "about",
+  "name": "About Local AI",
+  "version": "0.1.0",
+  "dependencies": [],
+  "front": "./front/index.ts",
+  "watch": {
+    "include": ["front"],
+    "ignore": ["**/*.test.*", "**/*.stories.*"]
+  }
+}

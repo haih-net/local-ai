@@ -1,0 +1,32 @@
+import type { FrontPlugin } from '@local-ai/plugin-contracts/front'
+
+/** Активирует библиотечный плагин, не добавляя собственных элементов оболочки. */
+const activateUiKit = (): void => undefined
+
+/** Публичный набор изоморфных компонентов без React-контекстов приложения. */
+export { Autocomplete } from './ui/Autocomplete'
+export type {
+  AutocompleteOption,
+  AutocompleteProps,
+} from './ui/Autocomplete/interfaces'
+export { Button } from './ui/Button'
+export type { ButtonProps } from './ui/Button/interfaces'
+export { DesktopShortcut } from './ui/DesktopShortcut'
+export { Markdown } from './ui/Markdown'
+export { MarkdownEditor } from './ui/Markdown/Editor'
+export type { MarkdownEditorProps } from './ui/Markdown/Editor/interfaces'
+export type { MarkdownProps } from './ui/Markdown/interfaces'
+export { StartMenu } from './ui/StartMenu'
+export type { StartMenuEntry } from './ui/StartMenu/interfaces'
+export { Taskbar } from './ui/Taskbar'
+export { TaskbarButton } from './ui/Taskbar/Button'
+export { Window } from './ui/Window'
+export type { WindowPosition, WindowSize } from './ui/Window/interfaces'
+
+/** Описание библиотеки интерфейсных примитивов для ядра. */
+export const uiKitPlugin: FrontPlugin = {
+  id: 'ui-kit',
+  activate: activateUiKit,
+}
+
+export default uiKitPlugin

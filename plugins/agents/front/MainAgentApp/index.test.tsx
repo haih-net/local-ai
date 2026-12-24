@@ -1,0 +1,826 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { createAgent, fetchAgents } from '../api/agents'
+import {
+  createAgentConfig,
+  fetchAgentConfigDraft,
+  fetchAgentConfigSchema,
+  fetchAgentConfigs,
+  fetchAgentSettingsSchema,
+} from '../api/agentConfigs'
+import { fetchProviderModels } from '../api/models'
+import {
+  cancelAgentMessage,
+  resumeAgentMessage,
+  streamAgentMessage,
+} from '../api/agentStream'
+import type {
+  AgentActivityEvent,
+  AgentConfigSchema,
+  AgentConfiguration,
+  AgentSummary,
+} from '../api/contracts'
+import {
+  ONBOARDING_DISMISSED_STORAGE_KEY,
+  storeActiveInvocation,
+} from './storage'
+import { MainAgentApp } from '.'
+
+vi.mock('../api/agents', () => ({
+  fetchAgents: vi.fn(),
+  createAgent: vi.fn(),
+}))
+
+vi.mock('../api/agentConfigs', () => ({
+  fetchAgentConfigs: vi.fn(),
+  fetchAgentConfigSchema: vi.fn(),
+  fetchAgentSettingsSchema: vi.fn(),
+  fetchAgentConfigDraft: vi.fn(),
+  createAgentConfig: vi.fn(),
+  updateAgentConfig: vi.fn(),
+  deleteAgentConfig: vi.fn(),
+}))
+
+vi.mock('../api/models', () => ({
+  fetchProviderModels: vi.fn(),
+}))
+
+vi.mock('../api/agentStream', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/agentStream')>()
+  return {
+    ...actual,
+    streamAgentMessage: vi.fn(),
+    resumeAgentMessage: vi.fn(),
+    cancelAgentMessage: vi.fn(),
+  }
+})
+
+const mockedFetchAgents = vi.mocked(fetchAgents)
+const mockedCreateAgent = vi.mocked(createAgent)
+const mockedFetchConfigs = vi.mocked(fetchAgentConfigs)
+const mockedFetchSchema = vi.mocked(fetchAgentConfigSchema)
+const mockedFetchSettingsSchema = vi.mocked(fetchAgentSettingsSchema)
+const mockedFetchDraft = vi.mocked(fetchAgentConfigDraft)
+const mockedCreateConfig = vi.mocked(createAgentConfig)
+const mockedFetchModels = vi.mocked(fetchProviderModels)
+const mockedStream = vi.mocked(streamAgentMessage)
+const mockedResume = vi.mocked(resumeAgentMessage)
+const mockedCancel = vi.mocked(cancelAgentMessage)
+
+const mainAgent: AgentSummary = {
+  id: 'agent-main',
+  name: 'Первый агент',
+  configId: 'config-main',
+  configName: 'Основная конфигурация',
+  settings: {},
+  createdAt: '2026-12-26T10:00:00.000Z',
+  updatedAt: '2026-12-26T10:00:00.000Z',
+}
+
+const localAgent: AgentSummary = {
+  ...mainAgent,
+  id: 'agent-local',
+  name: 'Локальный агент',
+  configId: 'config-local',
+  configName: 'Локальная конфигурация',
+}
+
+const mainConfig: AgentConfiguration = {
+  id: 'config-main',
+  name: 'Основная конфигурация',
+  folder: '.codex',
+  configText:
+    'model = "gpt-5"\nmodel_provider = "polza"\n\n[model_providers.polza]\nbase_url = "https://polza.ai/api/v1/"\n',
+  config: {
+    model: 'gpt-5',
+    model_provider: 'polza',
+    model_providers: {
+      polza: { base_url: 'https://polza.ai/api/v1/' },
+    },
+  },
+  issues: [],
+  filePath: '/project/.codex/config.toml',
+  createdAt: '2026-12-26T10:00:00.000Z',
+  updatedAt: '2026-12-26T10:00:00.000Z',
+}
+
+const configSchema: AgentConfigSchema = {
+  groups: [
+    {
+      id: 'model',
+      title: 'Модель и провайдер',
+      description: 'Провайдер и модель',
+      fields: [
+        {
+          path: ['model_provider'],
+          label: 'Провайдер',
+          description: 'Провайдер из конфигурации',
+          type: 'provider',
+        },
+        {
+          path: ['model'],
+          label: 'Модель',
+          description: 'Модель из каталога',
+          type: 'model',
+        },
+      ],
+    },
+  ],
+  collections: [],
+}
+
+type TestEvent = Partial<Omit<AgentActivityEvent, 'type' | 'payload'>> &
+  Pick<AgentActivityEvent, 'type' | 'payload'>
+
+/** Создаёт событие SSE-потока для проверки окна диалога. */
+const createStreamEvent = ({
+  sequence,
+  type,
+  payload,
+  ...overrides
+}: TestEvent & { readonly sequence: number }): AgentActivityEvent => ({
+  sequence,
+  source: 'message',
+  type,
+  providerId: mainAgent.id,
+  conversationId: 'window-1',
+  invocationId: 'inv-1',
+  payload,
+  createdAt: '2026-12-25T10:00:00.000Z',
+  ...overrides,
+})
+
+/** Вводит сообщение и нажимает кнопку отправки в окне диалога. */
+const sendMessage = async (
+  user: ReturnType<typeof userEvent.setup>,
+  text: string,
+): Promise<void> => {
+  await user.type(screen.getByLabelText('Сообщение агенту'), text)
+  await user.click(screen.getByRole('button', { name: 'Отправить' }))
+}
+
+describe('MainAgentApp', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    window.localStorage.clear()
+    mockedFetchAgents.mockResolvedValue([mainAgent])
+    mockedFetchConfigs.mockResolvedValue([mainConfig])
+    mockedFetchSchema.mockResolvedValue(configSchema)
+    mockedFetchSettingsSchema.mockResolvedValue(configSchema)
+    mockedFetchDraft.mockResolvedValue({
+      exists: false,
+      configText: mainConfig.configText,
+      config: mainConfig.config,
+      issues: [],
+    })
+    mockedFetchModels.mockResolvedValue({
+      models: [{ id: 'gpt-5', name: 'GPT-5' }],
+      error: undefined,
+    })
+    mockedCreateConfig.mockResolvedValue(mainConfig)
+    mockedCreateAgent.mockResolvedValue(mainAgent)
+  })
+
+  it('открывает первого агента и шлёт запрос с его идентификатором', async () => {
+    let emit: ((event: AgentActivityEvent) => void) | undefined
+    let resolveStream: (() => void) | undefined
+
+    mockedStream.mockImplementation((_request, options) => {
+      emit = options.onEvent
+
+      return new Promise<void>((resolve) => {
+        resolveStream = resolve
+      })
+    })
+
+    const user = userEvent.setup()
+    render(<MainAgentApp />)
+    await screen.findByText('Первый агент')
+
+    await sendMessage(user, 'Проверь проект')
+
+    expect(screen.getByText('Проверь проект')).toBeInTheDocument()
+    expect(screen.getByText('Агент отвечает…')).toBeInTheDocument()
+
+    act(() => {
+      emit?.(
+        createStreamEvent({
+          sequence: 1,
+          type: 'item.delta',
+          turnId: 'turn-1',
+          itemId: 'msg-1',
+          payload: { text: 'Го' },
+        }),
+      )
+      emit?.(
+        createStreamEvent({
+          sequence: 2,
+          type: 'item.delta',
+          turnId: 'turn-1',
+          itemId: 'msg-1',
+          payload: { text: 'тово' },
+        }),
+      )
+    })
+
+    expect(screen.getByText('Готово')).toBeInTheDocument()
+
+    act(() => {
+      emit?.(
+        createStreamEvent({
+          sequence: 3,
+          type: 'message.completed',
+          payload: { content: 'Готово' },
+        }),
+      )
+      resolveStream?.()
+    })
+
+    await waitFor(() => {
+      expect(screen.queryByText('Агент отвечает…')).not.toBeInTheDocument()
+    })
+
+    expect(mockedStream).toHaveBeenCalledTimes(1)
+    expect(mockedStream.mock.calls[0]?.[0]).toMatchObject({
+      providerId: 'agent-main',
+      message: 'Проверь проект',
+    })
+  })
+
+  it('выводит ответ агента как Markdown', async () => {
+    const answer = '## Итог\n\n- **Готово** и `код`'
+
+    mockedStream.mockImplementation(async (_request, options) => {
+      options.onEvent(
+        createStreamEvent({
+          sequence: 1,
+          type: 'item.delta',
+          turnId: 'turn-1',
+          itemId: 'msg-1',
+          payload: { text: '## Итог\n\n' },
+        }),
+      )
+      options.onEvent(
+        createStreamEvent({
+          sequence: 2,
+          type: 'item.delta',
+          turnId: 'turn-1',
+          itemId: 'msg-1',
+          payload: { text: '- **Готово** и `код`' },
+        }),
+      )
+      options.onEvent(
+        createStreamEvent({
+          sequence: 3,
+          type: 'message.completed',
+          payload: { content: answer },
+        }),
+      )
+    })
+
+    const user = userEvent.setup()
+    render(<MainAgentApp />)
+    await screen.findByText('Первый агент')
+
+    await sendMessage(user, 'Что сделано?')
+
+    expect(
+      await screen.findByRole('heading', { name: 'Итог' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Готово').tagName).toBe('STRONG')
+    expect(screen.getByText('код').tagName).toBe('CODE')
+  })
+
+  it('продолжает тред через sessionId из предыдущего ответа', async () => {
+    mockedStream
+      .mockImplementationOnce(async (_request, options) => {
+        options.onEvent(
+          createStreamEvent({
+            sequence: 1,
+            type: 'session.changed',
+            payload: { sessionId: 'session-42' },
+          }),
+        )
+        options.onEvent(
+          createStreamEvent({
+            sequence: 2,
+            type: 'message.completed',
+            payload: { content: 'Первый ответ', sessionId: 'session-42' },
+          }),
+        )
+      })
+      .mockImplementationOnce(async (_request, options) => {
+        options.onEvent(
+          createStreamEvent({
+            sequence: 3,
+            type: 'message.completed',
+            payload: { content: 'Второй ответ', sessionId: 'session-42' },
+          }),
+        )
+      })
+
+    const user = userEvent.setup()
+    render(<MainAgentApp />)
+    await screen.findByText('Первый агент')
+
+    await sendMessage(user, 'Первое сообщение')
+    await screen.findByText('Первый ответ')
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: 'Остановить' }),
+      ).not.toBeInTheDocument()
+    })
+
+    await sendMessage(user, 'Второе сообщение')
+
+    await waitFor(() => {
+      expect(mockedStream).toHaveBeenCalledTimes(2)
+    })
+
+    const firstRequest = mockedStream.mock.calls[0]?.[0]
+    const secondRequest = mockedStream.mock.calls[1]?.[0]
+
+    expect(firstRequest?.sessionId).toBeUndefined()
+    expect(secondRequest).toMatchObject({
+      providerId: 'agent-main',
+      message: 'Второе сообщение',
+      sessionId: 'session-42',
+      conversationId: firstRequest?.conversationId,
+    })
+  })
+
+  it('сохраняет sessionId в localStorage и восстанавливает его после перезагрузки', async () => {
+    mockedStream
+      .mockImplementationOnce(async (_request, options) => {
+        options.onEvent(
+          createStreamEvent({
+            sequence: 1,
+            type: 'session.changed',
+            payload: { sessionId: 'session-99' },
+          }),
+        )
+        options.onEvent(
+          createStreamEvent({
+            sequence: 2,
+            type: 'message.completed',
+            payload: { content: 'Первый ответ', sessionId: 'session-99' },
+          }),
+        )
+      })
+      .mockImplementationOnce(async (_request, options) => {
+        options.onEvent(
+          createStreamEvent({
+            sequence: 3,
+            type: 'message.completed',
+            payload: { content: 'Ответ после перезагрузки' },
+          }),
+        )
+      })
+
+    const user = userEvent.setup()
+    const view = render(<MainAgentApp />)
+    await screen.findByText('Первый агент')
+
+    await sendMessage(user, 'Первое сообщение')
+    await screen.findByText('Первый ответ')
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: 'Остановить' }),
+      ).not.toBeInTheDocument()
+    })
+    expect(
+      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
+    ).toBe('session-99')
+
+    view.unmount()
+
+    render(<MainAgentApp />)
+    await screen.findByText('Первый агент')
+    await sendMessage(user, 'Сообщение после перезагрузки')
+    await screen.findByText('Ответ после перезагрузки')
+
+    const firstRequest = mockedStream.mock.calls[0]?.[0]
+    const reloadedRequest = mockedStream.mock.calls[1]?.[0]
+
+    expect(reloadedRequest).toMatchObject({
+      providerId: 'agent-main',
+      message: 'Сообщение после перезагрузки',
+      sessionId: 'session-99',
+    })
+    expect(reloadedRequest?.conversationId).not.toBe(
+      firstRequest?.conversationId,
+    )
+  })
+
+  it('показывает ошибку адаптера из события message.failed', async () => {
+    mockedStream.mockImplementation(async (_request, options) => {
+      options.onEvent(
+        createStreamEvent({
+          sequence: 1,
+          type: 'message.accepted',
+          payload: { text: 'Привет' },
+        }),
+      )
+      options.onEvent(
+        createStreamEvent({
+          sequence: 2,
+          type: 'message.failed',
+          payload: { code: 'adapter_error', message: 'Codex не запущен' },
+        }),
+      )
+    })
+
+    const user = userEvent.setup()
+    render(<MainAgentApp />)
+    await screen.findByText('Первый агент')
+
+    await sendMessage(user, 'Привет')
+
+    const alert = await screen.findByRole('alert')
+
+    expect(alert).toHaveTextContent('adapter_error')
+    expect(alert).toHaveTextContent('Codex не запущен')
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: 'Остановить' }),
+      ).not.toBeInTheDocument()
+    })
+  })
+
+  it('отправляет отдельную команду отмены, не закрывая поток для сервера', async () => {
+    let emit: ((event: AgentActivityEvent) => void) | undefined
+    let resolveStream: (() => void) | undefined
+
+    mockedStream.mockImplementation((_request, options) => {
+      emit = options.onEvent
+      return new Promise<void>((resolve) => {
+        resolveStream = resolve
+      })
+    })
+    mockedCancel.mockImplementation(async () => {
+      emit?.(
+        createStreamEvent({
+          sequence: 2,
+          type: 'message.failed',
+          payload: { code: 'cancelled', message: 'Выполнение отменено' },
+        }),
+      )
+      resolveStream?.()
+      return 'cancelled'
+    })
+
+    const user = userEvent.setup()
+    render(<MainAgentApp />)
+    await screen.findByText('Первый агент')
+
+    await sendMessage(user, 'Долгий запрос')
+    await user.click(screen.getByRole('button', { name: 'Остановить' }))
+
+    await waitFor(() => {
+      expect(mockedCancel).toHaveBeenCalledWith(
+        mockedStream.mock.calls[0]?.[0].clientRequestId,
+      )
+    })
+    expect(
+      await screen.findByText('Выполнение остановлено.'),
+    ).toBeInTheDocument()
+    expect(mockedStream.mock.calls[0]?.[1].signal?.aborted).toBe(false)
+  })
+
+  it('не отменяет серверный вызов при размонтировании окна', async () => {
+    let abortStream: AbortSignal | undefined
+    mockedStream.mockImplementation((_request, options) => {
+      abortStream = options.signal
+      return new Promise<void>(() => undefined)
+    })
+
+    const user = userEvent.setup()
+    const view = render(<MainAgentApp />)
+    await screen.findByText('Первый агент')
+
+    await sendMessage(user, 'Долгий запрос')
+    const invocationId = mockedStream.mock.calls[0]?.[0].clientRequestId
+
+    view.unmount()
+
+    expect(abortStream?.aborted).toBe(true)
+    expect(mockedCancel).not.toHaveBeenCalled()
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(
+          'local-ai-agent:agent-main:active-invocation',
+        ) ?? 'null',
+      ),
+    ).toMatchObject({ turnId: invocationId, prompt: 'Долгий запрос' })
+  })
+
+  it('восстанавливает активный вызов агента из localStorage после перезагрузки', async () => {
+    const turnId = 'restored-invocation'
+    storeActiveInvocation('agent-main', {
+      turnId,
+      providerId: 'agent-main',
+      conversationId: 'window-1',
+      prompt: 'Продолжь работу',
+    })
+    mockedResume.mockImplementation(async (_invocationId, _after, options) => {
+      options.onEvent(
+        createStreamEvent({
+          sequence: 1,
+          type: 'item.delta',
+          invocationId: turnId,
+          turnId: 'turn-1',
+          itemId: 'msg-1',
+          payload: { text: 'Продолжаю' },
+        }),
+      )
+      options.onEvent(
+        createStreamEvent({
+          sequence: 2,
+          type: 'message.completed',
+          invocationId: turnId,
+          payload: { content: 'Продолжаю', sessionId: 'session-42' },
+        }),
+      )
+    })
+
+    render(<MainAgentApp />)
+
+    expect(await screen.findByText('Продолжаю')).toBeInTheDocument()
+    expect(screen.getByText('Продолжь работу')).toBeInTheDocument()
+    expect(mockedResume).toHaveBeenCalledWith(
+      turnId,
+      0,
+      expect.objectContaining({ onEvent: expect.any(Function) }),
+    )
+    await waitFor(() => {
+      expect(
+        window.localStorage.getItem(
+          'local-ai-agent:agent-main:active-invocation',
+        ),
+      ).toBeNull()
+    })
+  })
+
+  it('показывает ошибку загрузки агентов и повторяет запрос', async () => {
+    mockedFetchAgents
+      .mockRejectedValueOnce(new Error('Сервер недоступен'))
+      .mockResolvedValueOnce([mainAgent])
+
+    const user = userEvent.setup()
+    render(<MainAgentApp />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Сервер недоступен',
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Повторить' }))
+
+    expect(await screen.findByText('Первый агент')).toBeInTheDocument()
+  })
+
+  it('открывает конкретного агента по параметру agentId', async () => {
+    mockedFetchAgents.mockResolvedValue([mainAgent, localAgent])
+    mockedStream.mockImplementation(async () => undefined)
+
+    const user = userEvent.setup()
+    render(<MainAgentApp params={{ agentId: 'agent-local' }} />)
+    await screen.findByText('Локальный агент')
+
+    await sendMessage(user, 'Привет локальному')
+
+    expect(mockedStream.mock.calls[0]?.[0]).toMatchObject({
+      providerId: 'agent-local',
+    })
+  })
+
+  it('сообщает, что запрошенный агент не настроен', async () => {
+    mockedFetchAgents.mockResolvedValue([mainAgent])
+
+    render(<MainAgentApp params={{ agentId: 'missing-agent' }} />)
+
+    expect(await screen.findByText('Агент не настроен')).toBeInTheDocument()
+    expect(screen.getByText(/missing-agent/)).toBeInTheDocument()
+  })
+
+  it('показывает простой онбординг, запоминает отказ и открывает расширенный мастер', async () => {
+    mockedFetchAgents.mockResolvedValue([])
+    mockedCreateAgent.mockResolvedValue(mainAgent)
+    mockedStream.mockImplementation(async () => undefined)
+
+    const user = userEvent.setup()
+    const view = render(<MainAgentApp />)
+
+    expect(
+      await screen.findByText('Ни один агент ещё не настроен'),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Создать агента\?/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Не сейчас' }))
+
+    expect(window.localStorage.getItem(ONBOARDING_DISMISSED_STORAGE_KEY)).toBe(
+      'true',
+    )
+    expect(screen.getByText(/Создайте агента/)).toBeInTheDocument()
+
+    view.unmount()
+    render(<MainAgentApp />)
+
+    expect(
+      await screen.findByText('Ни один агент ещё не настроен'),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Да, создать' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Расширенные настройки' }),
+    )
+
+    expect(await screen.findByText('Настройка агента')).toBeInTheDocument()
+    expect(screen.getByLabelText('Имя агента')).toHaveValue('ИИ-Агент')
+
+    await user.click(screen.getByRole('button', { name: 'Далее' }))
+    expect(await screen.findByText('Выберите конфигурацию')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Далее' }))
+    await user.click(screen.getByRole('button', { name: 'Создать агента' }))
+
+    await waitFor(() => {
+      expect(mockedCreateAgent).toHaveBeenCalledWith({
+        name: 'ИИ-Агент',
+        configId: 'config-main',
+        settings: {},
+      })
+    })
+    expect(await screen.findByText('Первый агент')).toBeInTheDocument()
+  })
+
+  it('создаёт агента с готовой конфигурацией кнопкой «Да, создать»', async () => {
+    mockedFetchAgents.mockResolvedValue([])
+    mockedFetchConfigs.mockResolvedValue([])
+    mockedCreateConfig.mockResolvedValue(mainConfig)
+    mockedCreateAgent.mockResolvedValue(mainAgent)
+
+    const user = userEvent.setup()
+    render(<MainAgentApp />)
+
+    expect(
+      await screen.findByText('Ни один агент ещё не настроен'),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Да, создать' }))
+
+    await waitFor(() => {
+      expect(mockedCreateConfig).toHaveBeenCalledWith({
+        name: 'Основная конфигурация',
+        folder: '.codex',
+        configText: mainConfig.configText,
+      })
+    })
+    await waitFor(() => {
+      expect(mockedCreateAgent).toHaveBeenCalledWith({
+        name: 'ИИ-Агент',
+        configId: 'config-main',
+      })
+    })
+    expect(await screen.findByText('Первый агент')).toBeInTheDocument()
+  })
+
+  it('показывает контекст диалога и расход хода по событиям token.usage', async () => {
+    let emit: ((event: AgentActivityEvent) => void) | undefined
+    let resolveStream: (() => void) | undefined
+
+    mockedStream.mockImplementation((_request, options) => {
+      emit = options.onEvent
+      return new Promise<void>((resolve) => {
+        resolveStream = resolve
+      })
+    })
+
+    const user = userEvent.setup()
+    render(<MainAgentApp />)
+    await screen.findByText('Первый агент')
+
+    await sendMessage(user, 'Сколько токенов?')
+
+    expect(screen.queryByText('Контекст')).not.toBeInTheDocument()
+    expect(screen.queryByText('Расход хода')).not.toBeInTheDocument()
+
+    act(() => {
+      emit?.(
+        createStreamEvent({
+          sequence: 1,
+          type: 'token.usage',
+          turnId: 'turn-1',
+          payload: {
+            turn: {
+              inputTokens: 27_600,
+              cachedInputTokens: 26_500,
+              cacheWriteInputTokens: 0,
+              outputTokens: 296,
+              reasoningOutputTokens: 160,
+              totalTokens: 27_896,
+            },
+            step: {
+              inputTokens: 27_600,
+              cachedInputTokens: 26_500,
+              outputTokens: 296,
+              totalTokens: 27_896,
+            },
+            context: { tokens: 27_600, window: 122_000, estimated: false },
+          },
+        }),
+      )
+    })
+
+    expect(
+      await screen.findByText('27,6 тыс. / 122 тыс. (23%)'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('27,6 тыс. / 26,5 тыс. / 296')).toBeInTheDocument()
+
+    await user.hover(screen.getByText('27,6 тыс. / 26,5 тыс. / 296'))
+
+    const tooltip = screen.getByRole('tooltip')
+
+    expect(tooltip).toHaveTextContent('27 896')
+    expect(tooltip).toHaveTextContent('160')
+    expect(tooltip).toHaveTextContent('вход включает кеш; кеш — из них')
+
+    await user.unhover(screen.getByText('27,6 тыс. / 26,5 тыс. / 296'))
+
+    act(() => {
+      emit?.(
+        createStreamEvent({
+          sequence: 2,
+          type: 'token.usage',
+          turnId: 'turn-1',
+          payload: {
+            turn: {
+              inputTokens: 31_000,
+              cachedInputTokens: 27_000,
+              outputTokens: 620,
+              totalTokens: 31_620,
+            },
+            context: { tokens: 31_000, window: 122_000, estimated: false },
+          },
+        }),
+      )
+    })
+
+    expect(screen.getByText('31 тыс. / 122 тыс. (25%)')).toBeInTheDocument()
+    expect(screen.getByText('31 тыс. / 27 тыс. / 620')).toBeInTheDocument()
+
+    const storedValues = Array.from(
+      { length: window.localStorage.length },
+      (_, index) =>
+        window.localStorage.getItem(window.localStorage.key(index) ?? '') ?? '',
+    ).join(' ')
+
+    expect(storedValues).not.toContain('inputTokens')
+    expect(window.sessionStorage.length).toBe(0)
+
+    act(() => {
+      emit?.(
+        createStreamEvent({
+          sequence: 3,
+          type: 'message.completed',
+          payload: { content: 'Готово' },
+        }),
+      )
+      resolveStream?.()
+    })
+  })
+
+  it('не показывает блоки расхода при битом событии token.usage', async () => {
+    mockedStream.mockImplementation(async (_request, options) => {
+      options.onEvent(
+        createStreamEvent({
+          sequence: 1,
+          type: 'token.usage',
+          turnId: 'turn-1',
+          payload: {
+            turn: { inputTokens: -1 },
+            context: { tokens: 100, window: null, estimated: false },
+          },
+        }),
+      )
+      options.onEvent(
+        createStreamEvent({
+          sequence: 2,
+          type: 'message.completed',
+          payload: { content: 'Готово' },
+        }),
+      )
+    })
+
+    const user = userEvent.setup()
+    render(<MainAgentApp />)
+    await screen.findByText('Первый агент')
+
+    await sendMessage(user, 'Привет')
+    await screen.findByText('Готово')
+
+    expect(screen.queryByText('Контекст')).not.toBeInTheDocument()
+    expect(screen.queryByText('Расход хода')).not.toBeInTheDocument()
+  })
+})

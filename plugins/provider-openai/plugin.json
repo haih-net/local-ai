@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "provider-openai",
+  "name": "OpenAI-compatible providers",
+  "version": "0.1.0",
+  "dependencies": [],
+  "server": "./server/index.ts"
+}

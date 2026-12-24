@@ -1,0 +1,14 @@
+/node_modules
+/dist
+/storybook-static
+/coverage
+/playwright-report
+/test-results
+/.playwright-mcp
+/.codex
+/.project
+/storage
+
+*.tsbuildinfo
+.eslintcache
+pnpm-lock.yaml

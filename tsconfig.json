@@ -1,0 +1,36 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "baseUrl": ".",
+    "paths": {
+      "front/*": ["front/*"],
+      "@local-ai/core-front": ["core/front/PublicErrorBoundary/index.ts"],
+      "@local-ai/plugin-contracts/front": ["core/contracts/front.ts"],
+      "@local-ai/plugin-contracts/manifest": ["core/contracts/manifest.ts"],
+      "@local-ai/plugin-contracts/server": ["core/contracts/server.ts"],
+      "@local-ai/plugin-contracts/watch": ["core/contracts/watch.ts"],
+      "@local-ai/ui-kit": ["plugins/ui-kit/front/index.ts"]
+    },
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": [
+      "vitest/globals",
+      "@testing-library/jest-dom",
+      "vite/client",
+      "node"
+    ]
+  },
+  "include": ["core", "front", "plugins", ".storybook", "vite.config.ts"],
+  "exclude": [".codex", "storage"]
+}

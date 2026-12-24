@@ -1,0 +1,301 @@
+import type React from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+import type { SystemAppComponentProps } from '@local-ai/plugin-contracts/front'
+import {
+  AGENT_LIST_CHANGED_EVENT,
+  openSystemApp,
+} from '@local-ai/plugin-contracts/front'
+import { Button } from '@local-ai/ui-kit'
+
+import { AgentWizard } from '../AgentWizard'
+import { deleteAgent, fetchAgents } from '../api/agents'
+import { createDefaultAgent } from '../api/defaultAgent'
+import type { AgentSummary } from '../api/contracts'
+import { AgentsAppAgentDetails } from './AgentDetails'
+import { AgentsAppAgentList } from './AgentList'
+import { AgentsAppConfirmDialog } from './ConfirmDialog'
+import {
+  AgentsAppBodyStyled,
+  AgentsAppDescriptionStyled,
+  AgentsAppEmptyActionsStyled,
+  AgentsAppErrorStyled,
+  AgentsAppHeaderStyled,
+  AgentsAppMainStyled,
+  AgentsAppStatusStyled,
+  AgentsAppStyled,
+  AgentsAppTitleStyled,
+} from './index.styles'
+
+/** Управляет списком агентов, их созданием через мастер и удалением. */
+export const AgentsApp: React.FC<SystemAppComponentProps> = ({
+  params,
+  openAgentWindow,
+}) => {
+  const [agents, setAgents] = useState<readonly AgentSummary[]>()
+  const [loadError, setLoadError] = useState<string>()
+  const [actionError, setActionError] = useState<string>()
+  const [activeAgentId, setActiveAgentId] = useState<string | undefined>(
+    params?.agentId,
+  )
+
+  const [formMode, setFormMode] = useState<'list' | 'create' | 'edit'>('list')
+  const [deleteTarget, setDeleteTarget] = useState<AgentSummary>()
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [isQuickCreating, setIsQuickCreating] = useState(false)
+  const requestRef = useRef(0)
+
+  /** Загружает агентов, игнорируя устаревшие ответы. */
+  const load = useCallback((): void => {
+    const requestId = requestRef.current + 1
+    requestRef.current = requestId
+
+    void fetchAgents()
+      .then((loadedAgents) => {
+        if (requestRef.current !== requestId) {
+          return
+        }
+        setAgents(loadedAgents)
+        setLoadError(undefined)
+      })
+      .catch((reason: unknown) => {
+        if (requestRef.current !== requestId) {
+          return
+        }
+        setLoadError(
+          reason instanceof Error
+            ? reason.message
+            : 'Не удалось загрузить список агентов',
+        )
+      })
+  }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  useEffect(() => {
+    window.addEventListener(AGENT_LIST_CHANGED_EVENT, load)
+    return () => window.removeEventListener(AGENT_LIST_CHANGED_EVENT, load)
+  }, [load])
+
+  const activeAgent =
+    agents?.find((agent) => agent.id === activeAgentId) ?? agents?.[0]
+
+  /** Открывает окно диалога с выбранным агентом. */
+  const handleOpen = useCallback(
+    (agentId: string): void => {
+      const target = agents?.find((agent) => agent.id === agentId)
+      if (target === undefined) {
+        return
+      }
+      if (openAgentWindow !== undefined) {
+        openAgentWindow(target.id, target.name)
+        return
+      }
+      openSystemApp('main-agent', { agentId: target.id })
+    },
+    [agents, openAgentWindow],
+  )
+
+  /** Открывает приложение конфигураций на конфигурации агента. */
+  const handleOpenConfig = useCallback((configId: string): void => {
+    openSystemApp('agent-configs', { configId })
+  }, [])
+
+  /** Выбирает агента для просмотра и закрывает мастер. */
+  const handleSelect = useCallback((agentId: string): void => {
+    setActiveAgentId(agentId)
+    setFormMode('list')
+    setActionError(undefined)
+  }, [])
+
+  /** Открывает расширенный мастер создания агента. */
+  const handleStartCreate = useCallback((): void => {
+    setFormMode('create')
+    setActionError(undefined)
+  }, [])
+
+  /** Открывает мастер редактирования выбранного агента. */
+  const handleStartEdit = useCallback((agentId: string): void => {
+    setActiveAgentId(agentId)
+    setFormMode('edit')
+    setActionError(undefined)
+  }, [])
+
+  /** Закрывает мастер без сохранения. */
+  const handleCancelForm = useCallback((): void => {
+    setFormMode('list')
+    setActionError(undefined)
+  }, [])
+
+  /** Показывает сохранённого агентом и возвращает список. */
+  const handleSaved = useCallback(
+    (agent: AgentSummary): void => {
+      setActiveAgentId(agent.id)
+      setFormMode('list')
+      load()
+    },
+    [load],
+  )
+
+  /** Создаёт агента с готовой конфигурацией одним действием. */
+  const handleQuickCreateDefault = useCallback((): void => {
+    setIsQuickCreating(true)
+    setActionError(undefined)
+    void createDefaultAgent()
+      .then((agent) => {
+        setActiveAgentId(agent.id)
+        load()
+      })
+      .catch((reason: unknown) => {
+        setActionError(
+          reason instanceof Error
+            ? reason.message
+            : 'Не удалось создать агента',
+        )
+      })
+      .finally(() => setIsQuickCreating(false))
+  }, [load])
+
+  /** Открывает подтверждение удаления выбранного агента. */
+  const handleRequestDelete = useCallback(
+    (agentId: string): void => {
+      const target = agents?.find((agent) => agent.id === agentId)
+      if (target !== undefined) {
+        setDeleteTarget(target)
+      }
+    },
+    [agents],
+  )
+
+  /** Закрывает подтверждение удаления без изменений. */
+  const handleCancelDelete = useCallback((): void => {
+    setDeleteTarget(undefined)
+  }, [])
+
+  /** Удаляет агента и обновляет список. */
+  const handleConfirmDelete = useCallback(
+    (agentId: string): void => {
+      setIsDeleting(true)
+      setActionError(undefined)
+      void deleteAgent(agentId)
+        .then(() => {
+          if (activeAgentId === agentId) {
+            setActiveAgentId(undefined)
+          }
+          setDeleteTarget(undefined)
+          load()
+        })
+        .catch((reason: unknown) => {
+          setDeleteTarget(undefined)
+          setActionError(
+            reason instanceof Error
+              ? reason.message
+              : 'Не удалось удалить агента',
+          )
+        })
+        .finally(() => setIsDeleting(false))
+    },
+    [activeAgentId, load],
+  )
+
+  return (
+    <AgentsAppStyled>
+      <AgentsAppHeaderStyled>
+        <AgentsAppTitleStyled>Агенты</AgentsAppTitleStyled>
+        <AgentsAppDescriptionStyled>
+          Агенты работают на переиспользуемых конфигурациях Codex. Провайдеры и
+          модели настраиваются отдельно и могут использоваться несколькими
+          агентами.
+        </AgentsAppDescriptionStyled>
+      </AgentsAppHeaderStyled>
+      {loadError === undefined ? null : (
+        <AgentsAppErrorStyled role="alert">{loadError}</AgentsAppErrorStyled>
+      )}
+      <AgentsAppBodyStyled>
+        <AgentsAppAgentList
+          activeAgentId={activeAgent?.id}
+          agents={agents ?? []}
+          onCreate={handleStartCreate}
+          onOpen={handleOpen}
+          onSelect={handleSelect}
+        />
+        <AgentsAppMainStyled>
+          {formMode === 'create' ? (
+            <AgentWizard
+              key="create"
+              mode="create"
+              onCancel={handleCancelForm}
+              onSaved={handleSaved}
+            />
+          ) : null}
+          {formMode === 'edit' && activeAgent !== undefined ? (
+            <AgentWizard
+              agent={activeAgent}
+              key={`edit-${activeAgent.id}`}
+              mode="edit"
+              onCancel={handleCancelForm}
+              onSaved={handleSaved}
+            />
+          ) : null}
+          {formMode === 'list' && activeAgent !== undefined ? (
+            <>
+              {actionError === undefined ? null : (
+                <AgentsAppErrorStyled role="alert">
+                  {actionError}
+                </AgentsAppErrorStyled>
+              )}
+              <AgentsAppAgentDetails
+                agent={activeAgent}
+                onDelete={handleRequestDelete}
+                onEdit={handleStartEdit}
+                onOpen={handleOpen}
+                onOpenConfig={handleOpenConfig}
+              />
+            </>
+          ) : null}
+          {formMode === 'list' &&
+          agents !== undefined &&
+          agents.length === 0 ? (
+            <>
+              <AgentsAppStatusStyled>
+                Ни один агент ещё не настроен.
+              </AgentsAppStatusStyled>
+              {actionError === undefined ? null : (
+                <AgentsAppErrorStyled role="alert">
+                  {actionError}
+                </AgentsAppErrorStyled>
+              )}
+              <AgentsAppEmptyActionsStyled>
+                <Button
+                  isDisabled={isQuickCreating}
+                  onPress={handleQuickCreateDefault}
+                  variant="primary"
+                >
+                  Создать агента
+                </Button>
+                <Button onPress={handleStartCreate}>
+                  Расширенные настройки
+                </Button>
+              </AgentsAppEmptyActionsStyled>
+            </>
+          ) : null}
+          {agents === undefined && loadError === undefined ? (
+            <AgentsAppStatusStyled role="status">
+              Загрузка агентов…
+            </AgentsAppStatusStyled>
+          ) : null}
+        </AgentsAppMainStyled>
+      </AgentsAppBodyStyled>
+      {deleteTarget === undefined ? null : (
+        <AgentsAppConfirmDialog
+          agent={deleteTarget}
+          isDeleting={isDeleting}
+          onCancel={handleCancelDelete}
+          onConfirm={handleConfirmDelete}
+        />
+      )}
+    </AgentsAppStyled>
+  )
+}

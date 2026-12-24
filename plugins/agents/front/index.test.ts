@@ -1,0 +1,56 @@
+import { Bot, ListTodo, Settings2, Users } from 'lucide-react'
+import { describe, expect, it, vi } from 'vitest'
+
+import { AgentActivityProvider } from './ActivityProvider'
+import { AgentsApp } from './AgentsApp'
+import { ConfigsApp } from './ConfigsApp'
+import { MainAgentApp } from './MainAgentApp'
+import { TaskManagerApp } from './TaskManagerApp'
+import { agentsPlugin } from '.'
+
+describe('agentsPlugin', () => {
+  it('регистрирует провайдер потока, управление агентами и конфигурациями, окно ИИ-Агента и таск-менеджер', async () => {
+    const registerRootProvider = vi.fn()
+    const registerSystemApp = vi.fn()
+    const registerSystemShell = vi.fn()
+    const reportWarning = vi.fn()
+
+    await agentsPlugin.activate({
+      registerRootProvider,
+      registerSystemApp,
+      registerSystemShell,
+      reportWarning,
+    })
+
+    expect(agentsPlugin.id).toBe('agents')
+    expect(registerRootProvider).toHaveBeenCalledWith(AgentActivityProvider)
+    expect(registerSystemApp).toHaveBeenNthCalledWith(1, {
+      id: 'main-agent',
+      title: 'ИИ-Агент',
+      description: 'Диалог с агентом в отдельном окне',
+      icon: Bot,
+      component: MainAgentApp,
+    })
+    expect(registerSystemApp).toHaveBeenNthCalledWith(2, {
+      id: 'task-manager',
+      title: 'Таск-менеджер',
+      description: 'Активные запросы и выполнение агентов',
+      icon: ListTodo,
+      component: TaskManagerApp,
+    })
+    expect(registerSystemApp).toHaveBeenNthCalledWith(3, {
+      id: 'agents',
+      title: 'Агенты',
+      description: 'Список, создание и настройка агентов Codex',
+      icon: Users,
+      component: AgentsApp,
+    })
+    expect(registerSystemApp).toHaveBeenNthCalledWith(4, {
+      id: 'agent-configs',
+      title: 'Конфигурации агентов',
+      description: 'Переиспользуемые конфигурации Codex: провайдеры и модели',
+      icon: Settings2,
+      component: ConfigsApp,
+    })
+  })
+})

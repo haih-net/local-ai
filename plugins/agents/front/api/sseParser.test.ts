@@ -9,7 +9,7 @@ const baseEvent: AgentActivityEvent = {
   sequence: 1,
   source: 'message',
   type: 'message.accepted',
-  providerId: 'core-codex',
+  agentId: 'core-codex',
   conversationId: 'window-1',
   invocationId: 'inv-1',
   payload: { text: 'Привет' },

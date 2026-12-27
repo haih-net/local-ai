@@ -5,7 +5,6 @@ import type { AgentTaskRuntime } from '../agents/AgentTaskRuntime'
 import type { AgentActivityBus } from '../agents/AgentActivityBus'
 import type { AgentMessageRuntime } from '../agents/AgentMessageRuntime'
 import type { AgentProviderPool } from '../agents/AgentProviderPool'
-import type { AgentRegistry } from '../agents/AgentRegistry'
 import type {
   AgentConfigService,
   AgentConfigState,
@@ -74,7 +73,6 @@ export interface CoreSchemaOptions {
   readonly agentService?: AgentService
   readonly agentConfigService?: AgentConfigService
   readonly agentProviderPool?: AgentProviderPool
-  readonly agentRegistry?: AgentRegistry
   readonly providerModelService?: ProviderModelService
   readonly desktopShortcutService?: DesktopShortcutService
 }
@@ -220,7 +218,6 @@ export const createCoreSchema = ({
   agentService,
   agentConfigService,
   agentProviderPool,
-  agentRegistry,
   providerModelService,
   desktopShortcutService,
 }: CoreSchemaOptions) => {
@@ -461,7 +458,7 @@ export const createCoreSchema = ({
         type: [agentMessageRef],
         resolve: (task) => task.messages,
       }),
-      providerId: field.string({ resolve: (task) => task.providerId }),
+      agentId: field.string({ resolve: (task) => task.providerId }),
       result: field.string({
         nullable: true,
         resolve: (task) => task.result ?? null,
@@ -509,7 +506,7 @@ export const createCoreSchema = ({
         resolve: (reply) => reply.conversationId,
       }),
       invocationId: field.string({ resolve: (reply) => reply.invocationId }),
-      providerId: field.string({ resolve: (reply) => reply.providerId }),
+      agentId: field.string({ resolve: (reply) => reply.providerId }),
       sessionId: field.string({
         nullable: true,
         resolve: (reply) => reply.sessionId ?? null,
@@ -535,7 +532,7 @@ export const createCoreSchema = ({
         resolve: (invocation) => invocation.error ?? null,
       }),
       id: field.string({ resolve: (invocation) => invocation.id }),
-      providerId: field.string({
+      agentId: field.string({
         resolve: (invocation) => invocation.providerId,
       }),
       result: field.string({
@@ -579,7 +576,7 @@ export const createCoreSchema = ({
         type: 'JSON',
         resolve: (event) => event.payload,
       }),
-      providerId: field.string({
+      agentId: field.string({
         nullable: true,
         resolve: (event) => event.providerId ?? null,
       }),
@@ -946,17 +943,20 @@ export const createCoreSchema = ({
       agentTasks: field.field({
         type: [agentTaskRef],
         args: {
+          agentId: field.arg({ type: 'String' }),
           limit: field.arg({ type: 'Int', defaultValue: 100 }),
-          providerId: field.arg({ type: 'String' }),
           status: field.arg({ type: agentTaskStatus }),
         },
-        resolve: (_parent, args) => {
+        resolve: async (_parent, args) => {
           const runtime = requireAgentRuntime(agentRuntime)
+          const providerId = await resolveOptionalAgentAddress(
+            agentService,
+            args.agentId,
+          )
+
           return runtime
             .listTasks({
-              ...(args.providerId === undefined || args.providerId === null
-                ? {}
-                : { providerId: args.providerId }),
+              ...(providerId === undefined ? {} : { providerId }),
               ...(args.status === undefined || args.status === null
                 ? {}
                 : { status: args.status }),
@@ -1016,11 +1016,11 @@ export const createCoreSchema = ({
       sendAgentMessage: field.field({
         type: agentMessageReplyRef,
         args: {
+          agentId: field.arg({ type: 'String' }),
           clientRequestId: field.arg({ type: 'String' }),
           config: field.arg({ type: 'JSON' }),
           conversationId: field.arg({ type: 'String' }),
           message: field.arg({ type: 'String', required: true }),
-          providerId: field.arg({ type: 'String' }),
           sessionId: field.arg({ type: 'String' }),
         },
         resolve: (_parent, args) =>
@@ -1028,8 +1028,7 @@ export const createCoreSchema = ({
             const runtime = requireAgentMessageRuntime(agentMessageRuntime)
             const providerId = await resolveMutationProviderId(
               agentService,
-              agentRegistry,
-              args.providerId,
+              args.agentId,
             )
 
             const result = await runtime.send({
@@ -1085,10 +1084,10 @@ export const createCoreSchema = ({
       createAgentTask: field.field({
         type: agentTaskRef,
         args: {
+          agentId: field.arg({ type: 'String' }),
           clientRequestId: field.arg({ type: 'String', required: true }),
           config: field.arg({ type: 'JSON' }),
           prompt: field.arg({ type: 'String', required: true }),
-          providerId: field.arg({ type: 'String' }),
           title: field.arg({ type: 'String' }),
         },
         resolve: (_parent, args) =>
@@ -1096,8 +1095,7 @@ export const createCoreSchema = ({
             const runtime = requireAgentRuntime(agentRuntime)
             const providerId = await resolveMutationProviderId(
               agentService,
-              agentRegistry,
-              args.providerId,
+              args.agentId,
             )
 
             const task = await runtime.createTask({
@@ -1369,20 +1367,27 @@ export const createCoreSchema = ({
         type: agentActivityEventRef,
         args: {
           afterSequence: field.arg({ type: 'Int', defaultValue: 0 }),
+          agentId: field.arg({ type: 'String' }),
           conversationId: field.arg({ type: 'String' }),
-          providerId: field.arg({ type: 'String' }),
         },
-        subscribe: (_parent, args) =>
-          subscribeToAgentActivity(requireAgentActivityBus(agentActivityBus), {
-            afterSequence: args.afterSequence ?? 0,
-            ...(args.providerId === undefined || args.providerId === null
-              ? {}
-              : { providerId: args.providerId }),
-            ...(args.conversationId === undefined ||
-            args.conversationId === null
-              ? {}
-              : { conversationId: args.conversationId }),
-          }),
+        subscribe: async (_parent, args) => {
+          const providerId = await resolveOptionalAgentAddress(
+            agentService,
+            args.agentId,
+          )
+
+          return subscribeToAgentActivity(
+            requireAgentActivityBus(agentActivityBus),
+            {
+              afterSequence: args.afterSequence ?? 0,
+              ...(providerId === undefined ? {} : { providerId }),
+              ...(args.conversationId === undefined ||
+              args.conversationId === null
+                ? {}
+                : { conversationId: args.conversationId }),
+            },
+          )
+        },
         resolve: (payload) => payload,
       }),
       agentTaskChanged: field.field({
@@ -1466,21 +1471,27 @@ async function syncAgentProviders(
   )
 }
 
-/** Резолвит адресата мутации агента: основной агент, агент из БД или внешний провайдер. */
+/** Резолвит адресата мутации агента: без `agentId` — основной агент, заданный должен существовать. */
 function resolveMutationProviderId(
   service: AgentService | undefined,
-  registry: AgentRegistry | undefined,
-  requestedProviderId: string | null | undefined,
+  requestedAgentId: string | null | undefined,
 ): Promise<string> {
-  const agents = requireAgentService(service)
-  return resolveAgentAddress(
-    {
-      list: () => agents.list(),
-      get: (id) => agents.get(id),
-      hasRegisteredProvider: (id) => registry?.getProvider(id) !== undefined,
-    },
-    requestedProviderId,
-  )
+  return resolveAgentAddress(requireAgentService(service), requestedAgentId)
+}
+
+/** Резолвит необязательный фильтр `agentId`: не задан — фильтра нет, заданный должен существовать. */
+async function resolveOptionalAgentAddress(
+  service: AgentService | undefined,
+  requestedAgentId: string | null | undefined,
+): Promise<string | undefined> {
+  if (
+    requestedAgentId === undefined ||
+    requestedAgentId === null ||
+    requestedAgentId.trim().length === 0
+  ) {
+    return undefined
+  }
+  return resolveMutationProviderId(service, requestedAgentId)
 }
 
 /** Не даёт управлять агентами, если сервис агентов не подключён к схеме. */

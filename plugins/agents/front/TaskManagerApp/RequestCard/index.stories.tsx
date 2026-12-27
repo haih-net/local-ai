@@ -44,7 +44,7 @@ const createRequest = (
   source: 'task',
   id: 'task-1',
   taskId: 'task-1',
-  providerId: 'agent-1',
+  agentId: 'agent-1',
   title: 'Проверь журнал',
   prompt: 'Проверь журнал и расскажи об ошибках',
   status: 'running',

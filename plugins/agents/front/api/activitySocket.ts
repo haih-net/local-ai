@@ -37,7 +37,7 @@ interface GraphqlAgentActivityEvent {
   readonly sequence: number
   readonly source: 'MESSAGE' | 'TASK'
   readonly type: GraphqlActivityType
-  readonly providerId: string | null
+  readonly agentId: string | null
   readonly conversationId: string | null
   readonly invocationId: string | null
   readonly taskId: string | null
@@ -57,7 +57,7 @@ const AGENT_ACTIVITY_SUBSCRIPTION = `subscription AgentActivity($afterSequence: 
     sequence
     source
     type
-    providerId
+    agentId
     conversationId
     invocationId
     taskId
@@ -110,7 +110,7 @@ const toAgentActivityEvent = (
     sequence: event.sequence,
     source,
     type: ACTIVITY_TYPE_BY_GRAPHQL[event.type],
-    ...(event.providerId === null ? {} : { providerId: event.providerId }),
+    ...(event.agentId === null ? {} : { agentId: event.agentId }),
     ...(event.conversationId === null
       ? {}
       : { conversationId: event.conversationId }),

@@ -144,7 +144,7 @@ const createStreamEvent = ({
   sequence,
   source: 'message',
   type,
-  providerId: mainAgent.id,
+  agentId: mainAgent.id,
   conversationId: 'window-1',
   invocationId: 'inv-1',
   payload,
@@ -244,7 +244,7 @@ describe('MainAgentApp', () => {
 
     expect(mockedStream).toHaveBeenCalledTimes(1)
     expect(mockedStream.mock.calls[0]?.[0]).toMatchObject({
-      providerId: 'agent-main',
+      agentId: 'agent-main',
       message: 'Проверь проект',
     })
   })
@@ -344,7 +344,7 @@ describe('MainAgentApp', () => {
 
     expect(firstRequest?.sessionId).toBeUndefined()
     expect(secondRequest).toMatchObject({
-      providerId: 'agent-main',
+      agentId: 'agent-main',
       message: 'Второе сообщение',
       sessionId: 'session-42',
       conversationId: firstRequest?.conversationId,
@@ -405,7 +405,7 @@ describe('MainAgentApp', () => {
     const reloadedRequest = mockedStream.mock.calls[1]?.[0]
 
     expect(reloadedRequest).toMatchObject({
-      providerId: 'agent-main',
+      agentId: 'agent-main',
       message: 'Сообщение после перезагрузки',
       sessionId: 'session-99',
     })
@@ -520,7 +520,7 @@ describe('MainAgentApp', () => {
     const turnId = 'restored-invocation'
     storeActiveInvocation('agent-main', {
       turnId,
-      providerId: 'agent-main',
+      agentId: 'agent-main',
       conversationId: 'window-1',
       prompt: 'Продолжь работу',
     })
@@ -591,7 +591,7 @@ describe('MainAgentApp', () => {
     await sendMessage(user, 'Привет локальному')
 
     expect(mockedStream.mock.calls[0]?.[0]).toMatchObject({
-      providerId: 'agent-local',
+      agentId: 'agent-local',
     })
   })
 

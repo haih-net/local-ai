@@ -76,7 +76,7 @@ const testAgent: AgentSummary = {
 /** Создаёт снимок сохраняемой задачи для тестов таск-менеджера. */
 const createTask = (overrides: Partial<AgentTaskView> = {}): AgentTaskView => ({
   id: 'task-1',
-  providerId: 'agent-1',
+  agentId: 'agent-1',
   adapterId: 'core-codex',
   title: 'Проверь журнал',
   status: 'running',
@@ -132,7 +132,7 @@ const createEvent = ({
   sequence,
   source: 'message',
   type,
-  providerId: 'core-codex',
+  agentId: 'core-codex',
   conversationId: 'window-1',
   invocationId: 'inv-1',
   payload,
@@ -463,7 +463,7 @@ describe('TaskManagerApp: сохраняемые задачи', () => {
     await waitFor(() => {
       expect(mockedCreateTask).toHaveBeenCalledWith({
         clientRequestId: expect.any(String),
-        providerId: 'agent-1',
+        agentId: 'agent-1',
         prompt: 'Собери проект и покажи ошибки',
         title: 'Проверить сборку',
       })
@@ -764,7 +764,7 @@ describe('TaskManagerApp: сохраняемые задачи', () => {
     await waitFor(() => {
       expect(mockedStreamMessage).toHaveBeenCalledWith(
         {
-          providerId: 'core-codex',
+          agentId: 'core-codex',
           conversationId: 'window-2',
           message: 'Продолжим',
           clientRequestId: expect.any(String),

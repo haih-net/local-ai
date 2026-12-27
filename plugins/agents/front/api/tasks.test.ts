@@ -37,7 +37,7 @@ const stubGraphql = (
 
 const graphqlTask = {
   id: 'task-1',
-  providerId: 'agent-1',
+  agentId: 'agent-1',
   adapterId: 'core-codex',
   title: 'Проверить проект',
   status: 'WAITING_APPROVAL',
@@ -80,7 +80,7 @@ describe('api/tasks', () => {
     await expect(fetchAgentTasks()).resolves.toEqual([
       {
         id: 'task-1',
-        providerId: 'agent-1',
+        agentId: 'agent-1',
         adapterId: 'core-codex',
         title: 'Проверить проект',
         status: 'waiting_approval',
@@ -142,7 +142,7 @@ describe('api/tasks', () => {
 
     const task = await createAgentTask({
       clientRequestId: 'request-1',
-      providerId: 'agent-1',
+      agentId: 'agent-1',
       prompt: 'Проверить проект',
       title: 'Проверка',
     })
@@ -151,7 +151,7 @@ describe('api/tasks', () => {
     expect(task.status).toBe('waiting_approval')
     expect(request()?.variables).toEqual({
       clientRequestId: 'request-1',
-      providerId: 'agent-1',
+      agentId: 'agent-1',
       prompt: 'Проверить проект',
       title: 'Проверка',
     })

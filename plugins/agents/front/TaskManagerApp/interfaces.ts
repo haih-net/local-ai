@@ -9,7 +9,7 @@ export interface AgentDirectory {
 
 /** Данные формы создания сохраняемой задачи. */
 export interface CreateAgentTaskFormInput {
-  readonly providerId: string
+  readonly agentId: string
   readonly prompt: string
   readonly title?: string
 }

@@ -5,7 +5,7 @@ export const ONBOARDING_DISMISSED_STORAGE_KEY =
 /** Сохранённый активный вызов прямого сообщения для восстановления окна. */
 export interface StoredActiveInvocation {
   readonly turnId: string
-  readonly providerId: string
+  readonly agentId: string
   readonly conversationId: string
   readonly prompt: string
   readonly sessionId?: string
@@ -98,13 +98,13 @@ export const getStoredActiveInvocation = (
     }
     const record = parsed as Record<string, unknown>
     const turnId = readRequiredString(record, 'turnId')
-    const providerId = readRequiredString(record, 'providerId')
+    const storedAgentId = readRequiredString(record, 'agentId')
     const conversationId = readRequiredString(record, 'conversationId')
     const prompt = readRequiredString(record, 'prompt')
     if (
       turnId === undefined ||
-      providerId === undefined ||
-      providerId !== agentId ||
+      storedAgentId === undefined ||
+      storedAgentId !== agentId ||
       conversationId === undefined ||
       prompt === undefined
     ) {
@@ -113,7 +113,7 @@ export const getStoredActiveInvocation = (
     const sessionId = readRequiredString(record, 'sessionId')
     return {
       turnId,
-      providerId,
+      agentId: storedAgentId,
       conversationId,
       prompt,
       ...(sessionId === undefined ? {} : { sessionId }),

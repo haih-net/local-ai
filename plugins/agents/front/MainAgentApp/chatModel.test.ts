@@ -14,7 +14,7 @@ const createEvent = ({
   sequence,
   source: 'message',
   type,
-  providerId: 'core-codex',
+  agentId: 'core-codex',
   conversationId: 'window-1',
   invocationId: 'inv-1',
   payload,

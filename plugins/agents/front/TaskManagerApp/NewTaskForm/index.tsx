@@ -93,7 +93,7 @@ export const TaskManagerNewTaskForm: React.FC<TaskManagerNewTaskFormProps> = ({
       setError(undefined)
 
       void onCreate({
-        providerId: agentId,
+        agentId,
         prompt: text,
         ...(trimmedTitle.length === 0 ? {} : { title: trimmedTitle }),
       })

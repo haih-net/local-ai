@@ -304,6 +304,8 @@ interface MessageInvocationView {
 interface StreamedActivityEvent {
   readonly sequence: number
   readonly type: string
+  readonly agentId?: string
+  readonly providerId?: string
   readonly payload: Record<string, unknown>
 }
 
@@ -452,14 +454,14 @@ describe('GraphQL API агентов', () => {
         }
       }>(
         endpoint,
-        `mutation($message: String!, $providerId: String!) {
+        `mutation($message: String!, $agentId: String!) {
           sendAgentMessage(
-            providerId: $providerId
+            agentId: $agentId
             conversationId: "graph-chat"
             message: $message
           ) { content conversationId }
         }`,
-        { message: 'STREAM', providerId: agentId },
+        { message: 'STREAM', agentId },
       )
 
       expect(graphReply.sendAgentMessage).toEqual({
@@ -471,7 +473,7 @@ describe('GraphQL API агентов', () => {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          providerId: agentId,
+          agentId,
           conversationId: 'http-chat',
           message: 'STREAM',
         }),
@@ -490,6 +492,8 @@ describe('GraphQL API агентов', () => {
             (line) =>
               JSON.parse(line.slice(6)) as {
                 readonly type: string
+                readonly agentId?: string
+                readonly providerId?: string
                 readonly conversationId: string
                 readonly payload: { readonly content?: string }
               },
@@ -523,6 +527,12 @@ describe('GraphQL API агентов', () => {
         conversationId: 'http-chat',
         payload: { content: 'Часть ответа' },
       })
+      expect(
+        streamEvents.every(
+          (event) =>
+            event.agentId === agentId && event.providerId === undefined,
+        ),
+      ).toBe(true)
 
       const wsEvents = await activity
       expect(
@@ -580,8 +590,8 @@ describe('GraphQL API агентов', () => {
         available: false,
       })
 
-      const createMutation = `mutation($request: String!, $prompt: String!, $providerId: String!) {
-        createAgentTask(clientRequestId: $request, providerId: $providerId, prompt: $prompt) {
+      const createMutation = `mutation($request: String!, $prompt: String!, $agentId: String!) {
+        createAgentTask(clientRequestId: $request, agentId: $agentId, prompt: $prompt) {
           id status
         }
       }`
@@ -591,7 +601,7 @@ describe('GraphQL API агентов', () => {
       }>(endpoint, createMutation, {
         request: 'api-create',
         prompt: 'OK',
-        providerId: agentId,
+        agentId,
       })
 
       const completed = await waitForTaskStatus(
@@ -607,7 +617,7 @@ describe('GraphQL API агентов', () => {
       }>(endpoint, createMutation, {
         request: 'api-create',
         prompt: 'OK',
-        providerId: agentId,
+        agentId,
       })
 
       expect(duplicate.createAgentTask.id).toBe(completed.id)
@@ -706,7 +716,7 @@ describe('GraphQL API агентов', () => {
       }>(
         endpoint,
         `mutation {
-          createAgentTask(clientRequestId: "stream-create", providerId: "${agentId}", prompt: "STREAM") { id status }
+          createAgentTask(clientRequestId: "stream-create", agentId: "${agentId}", prompt: "STREAM") { id status }
         }`,
       )
 
@@ -802,7 +812,7 @@ describe('GraphQL API агентов', () => {
       }>(
         endpoint,
         `mutation {
-          createAgentTask(clientRequestId: "cancel-create", providerId: "${agentId}", prompt: "CANCEL") { id status }
+          createAgentTask(clientRequestId: "cancel-create", agentId: "${agentId}", prompt: "CANCEL") { id status }
         }`,
       )
 
@@ -846,7 +856,7 @@ describe('GraphQL API агентов', () => {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          providerId: agentId,
+          agentId,
           conversationId: 'drop-chat',
           message: 'STREAM',
           clientRequestId: 'drop-invocation',
@@ -868,6 +878,8 @@ describe('GraphQL API агентов', () => {
       }
       const firstEvent = parseSseEvents(received)[0]
       expect(firstEvent?.type).toBe('message.accepted')
+      expect(firstEvent?.agentId).toBe(agentId)
+      expect(firstEvent?.providerId).toBeUndefined()
       const lastSeenSequence = firstEvent?.sequence ?? 0
 
       controller.abort()
@@ -925,7 +937,7 @@ describe('GraphQL API агентов', () => {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          providerId: agentId,
+          agentId,
           conversationId: 'replay-chat',
           message: 'API',
           clientRequestId: 'replay-invocation',
@@ -960,10 +972,13 @@ describe('GraphQL API агентов', () => {
           }
         }>(
           {
-            query: `subscription($after: Int!) {
-              agentActivity(afterSequence: $after) { sequence type }
+            query: `subscription($after: Int!, $agentId: String!) {
+              agentActivity(afterSequence: $after, agentId: $agentId) {
+                sequence
+                type
+              }
             }`,
-            variables: { after: skippedSequence },
+            variables: { after: skippedSequence, agentId },
           },
           {
             next: (message) => {
@@ -1016,7 +1031,7 @@ describe('GraphQL API агентов', () => {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          providerId: agentId,
+          agentId,
           conversationId: 'cancel-chat',
           message: 'CANCEL',
           clientRequestId: 'cancel-invocation',
@@ -1092,10 +1107,10 @@ describe('GraphQL API агентов', () => {
 
     const endpoint = `${server.url}/api/graphql`
     const agentId = await createTestAgent(endpoint)
-    const mutation = `mutation($request: String!, $message: String!, $providerId: String!) {
+    const mutation = `mutation($request: String!, $message: String!, $agentId: String!) {
       sendAgentMessage(
         clientRequestId: $request
-        providerId: $providerId
+        agentId: $agentId
         message: $message
       ) { content invocationId }
     }`
@@ -1110,7 +1125,7 @@ describe('GraphQL API агентов', () => {
         }>(endpoint, mutation, {
           request: 'repeat-message',
           message: 'STREAM',
-          providerId: agentId,
+          agentId,
         }),
         queryGraphql<{
           readonly sendAgentMessage: {
@@ -1120,7 +1135,7 @@ describe('GraphQL API агентов', () => {
         }>(endpoint, mutation, {
           request: 'repeat-message',
           message: 'STREAM',
-          providerId: agentId,
+          agentId,
         }),
       ])
 
@@ -1134,7 +1149,7 @@ describe('GraphQL API агентов', () => {
         queryGraphql(endpoint, mutation, {
           request: 'repeat-message',
           message: 'Другое сообщение',
-          providerId: agentId,
+          agentId,
         }),
       ).rejects.toThrow('clientRequestId уже использован')
     } finally {
@@ -1197,7 +1212,7 @@ describe('GraphQL API агентов', () => {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          providerId: agent.createAgent.id,
+          agentId: agent.createAgent.id,
           conversationId: 'catalog-chat',
           message: 'EXTERNAL',
         }),
@@ -1270,7 +1285,7 @@ describe('GraphQL API агентов', () => {
       readonly sequence: number
       readonly type: string
       readonly source: string
-      readonly providerId: string | null
+      readonly agentId: string | null
       readonly taskId: string | null
       readonly turnId: string | null
       readonly payload: Record<string, unknown>
@@ -1291,7 +1306,7 @@ describe('GraphQL API агентов', () => {
               sequence
               type
               source
-              providerId
+              agentId
               taskId
               turnId
               payload
@@ -1317,7 +1332,7 @@ describe('GraphQL API агентов', () => {
       }>(
         endpoint,
         `mutation {
-          createAgentTask(clientRequestId: "task-tokens", providerId: "${agentId}", prompt: "STREAM") { id status }
+          createAgentTask(clientRequestId: "task-tokens", agentId: "${agentId}", prompt: "STREAM") { id status }
         }`,
       )
 
@@ -1333,7 +1348,7 @@ describe('GraphQL API агентов', () => {
       expect(tokenEvents).toHaveLength(1)
       expect(tokenEvents[0]).toMatchObject({
         source: 'TASK',
-        providerId: agentId,
+        agentId,
         taskId,
         payload: {
           turn: {
@@ -1409,7 +1424,7 @@ describe('GraphQL API агентов', () => {
       await rm(root, { recursive: true, force: true })
     }
   })
-  it('sendAgentMessage и createAgentTask без providerId идут основному агенту, с несуществующим — not_found', async () => {
+  it('sendAgentMessage и createAgentTask адресуются по agentId: без него — основной агент, чужой и внешний провайдер — not_found', async () => {
     const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-address-'))
     const binary = await createFakeCodex(root)
     const database = createInMemoryDatabase()
@@ -1442,46 +1457,46 @@ describe('GraphQL API агентов', () => {
     try {
       const defaultMessage = await queryGraphql<{
         readonly sendAgentMessage: {
+          readonly agentId: string
           readonly content: string
-          readonly providerId: string
         }
       }>(
         endpoint,
         `mutation {
-          sendAgentMessage(message: "API") { content providerId }
+          sendAgentMessage(message: "API") { content agentId }
         }`,
       )
 
       expect(defaultMessage.sendAgentMessage).toEqual({
         content: 'API ответ',
-        providerId: primaryAgentId,
+        agentId: primaryAgentId,
       })
 
       const explicitMessage = await queryGraphql<{
         readonly sendAgentMessage: {
+          readonly agentId: string
           readonly content: string
-          readonly providerId: string
         }
       }>(
         endpoint,
-        `mutation($providerId: String!) {
-          sendAgentMessage(providerId: $providerId, message: "API") {
+        `mutation($agentId: String!) {
+          sendAgentMessage(agentId: $agentId, message: "API") {
             content
-            providerId
+            agentId
           }
         }`,
-        { providerId: otherAgentId },
+        { agentId: otherAgentId },
       )
 
       expect(explicitMessage.sendAgentMessage).toEqual({
         content: 'API ответ',
-        providerId: otherAgentId,
+        agentId: otherAgentId,
       })
 
       const missingMessage = await requestGraphql<unknown>(
         endpoint,
         `mutation {
-          sendAgentMessage(providerId: "no-such-agent", message: "API") {
+          sendAgentMessage(agentId: "no-such-agent", message: "API") {
             content
           }
         }`,
@@ -1492,48 +1507,62 @@ describe('GraphQL API агентов', () => {
         extensions: { code: 'not_found' },
       })
 
+      const externalMessage = await requestGraphql<unknown>(
+        endpoint,
+        `mutation {
+          sendAgentMessage(agentId: "openrouter", message: "API") {
+            content
+          }
+        }`,
+      )
+
+      expect(externalMessage.errors?.[0]).toMatchObject({
+        message: 'Агент openrouter не найден',
+        extensions: { code: 'not_found' },
+      })
+
       const defaultTask = await queryGraphql<{
         readonly createAgentTask: {
           readonly id: string
-          readonly providerId: string
+          readonly agentId: string
         }
       }>(
         endpoint,
         `mutation {
           createAgentTask(clientRequestId: "address-default", prompt: "API") {
             id
-            providerId
+            agentId
           }
         }`,
       )
 
-      expect(defaultTask.createAgentTask.providerId).toBe(primaryAgentId)
+      expect(defaultTask.createAgentTask.agentId).toBe(primaryAgentId)
 
       const explicitTask = await queryGraphql<{
         readonly createAgentTask: {
           readonly id: string
-          readonly providerId: string
+          readonly agentId: string
         }
       }>(
         endpoint,
-        `mutation($providerId: String!) {
+        `mutation($agentId: String!) {
           createAgentTask(
             clientRequestId: "address-explicit"
-            providerId: $providerId
+            agentId: $agentId
             prompt: "API"
-          ) { id providerId }
+          ) { id agentId }
         }`,
-        { providerId: otherAgentId },
+        { agentId: otherAgentId },
       )
 
-      expect(explicitTask.createAgentTask.providerId).toBe(otherAgentId)
+      expect(explicitTask.createAgentTask.agentId).toBe(otherAgentId)
 
       const missingTask = await requestGraphql<unknown>(
         endpoint,
         `mutation {
           createAgentTask(
             clientRequestId: "address-missing"
-            providerId: "no-such-agent"
+            agentId: "no-such-agent"
             prompt: "API"
           ) { id }
         }`,
@@ -1542,6 +1571,104 @@ describe('GraphQL API агентов', () => {
       expect(missingTask.errors?.[0]).toMatchObject({
         message: 'Агент no-such-agent не найден',
         extensions: { code: 'not_found' },
+      })
+
+      const externalTask = await requestGraphql<unknown>(
+        endpoint,
+        `mutation {
+          createAgentTask(
+            clientRequestId: "address-external"
+            agentId: "openrouter"
+            prompt: "API"
+          ) { id }
+        }`,
+      )
+
+      expect(externalTask.errors?.[0]).toMatchObject({
+        message: 'Агент openrouter не найден',
+        extensions: { code: 'not_found' },
+      })
+
+      const primaryTasks = await queryGraphql<{
+        readonly agentTasks: ReadonlyArray<{ readonly id: string }>
+      }>(
+        endpoint,
+        `query($agentId: String!) {
+          agentTasks(agentId: $agentId) { id }
+        }`,
+        { agentId: primaryAgentId },
+      )
+
+      expect(primaryTasks.agentTasks.map((task) => task.id)).toContain(
+        defaultTask.createAgentTask.id,
+      )
+      expect(primaryTasks.agentTasks.map((task) => task.id)).not.toContain(
+        explicitTask.createAgentTask.id,
+      )
+
+      const otherTasks = await queryGraphql<{
+        readonly agentTasks: ReadonlyArray<{ readonly id: string }>
+      }>(
+        endpoint,
+        `query($agentId: String!) {
+          agentTasks(agentId: $agentId) { id }
+        }`,
+        { agentId: otherAgentId },
+      )
+
+      expect(otherTasks.agentTasks.map((task) => task.id)).toEqual([
+        explicitTask.createAgentTask.id,
+      ])
+
+      const externalTasks = await requestGraphql<unknown>(
+        endpoint,
+        `{ agentTasks(agentId: "openrouter") { id } }`,
+      )
+
+      expect(externalTasks.errors?.[0]).toMatchObject({
+        message: 'Агент openrouter не найден',
+        extensions: { code: 'not_found' },
+      })
+
+      const streamWithoutAgent = await fetch(`${server.url}/agents/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ message: 'API' }),
+      })
+
+      expect(streamWithoutAgent.status).toBe(400)
+      expect(await streamWithoutAgent.json()).toMatchObject({
+        error: expect.stringContaining('Ожидаются agentId'),
+      })
+
+      const streamWithProviderId = await fetch(`${server.url}/agents/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ providerId: primaryAgentId, message: 'API' }),
+      })
+
+      expect(streamWithProviderId.status).toBe(400)
+
+      const streamUnknownAgent = await fetch(`${server.url}/agents/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ agentId: 'no-such-agent', message: 'API' }),
+      })
+
+      expect(streamUnknownAgent.status).toBe(404)
+      expect(await streamUnknownAgent.json()).toMatchObject({
+        error: 'Агент no-such-agent не найден',
+      })
+
+      const streamExternalAgent = await fetch(`${server.url}/agents/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ agentId: 'openrouter', message: 'API' }),
+      })
+
+      expect(streamExternalAgent.status).toBe(404)
+      expect(await streamExternalAgent.json()).toMatchObject({
+        error: 'Агент openrouter не найден',
       })
     } finally {
       await server.close()

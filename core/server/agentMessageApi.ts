@@ -1,4 +1,5 @@
 import type { RequestHandler, Response } from 'express'
+import { GraphQLError } from 'graphql'
 
 import type { AgentMessageRuntime } from '../agents/AgentMessageRuntime'
 import type { AgentJsonValue } from '../agents/contracts'
@@ -6,16 +7,24 @@ import type {
   AgentActivityEvent,
   SendAgentMessageCommand,
 } from '../agents/messageContracts'
+import { resolveAgentAddress, type AgentAddressSource } from './agentAddress'
+
+/** Публичное тело `POST /agents/stream`: адресат задаётся агентом, не провайдером. */
+type AgentMessageStreamRequest = Omit<SendAgentMessageCommand, 'providerId'> & {
+  readonly agentId: string
+}
 
 /** Проверяет JSON-тело потокового запроса до открытия SSE-ответа. */
-function parseMessageBody(value: unknown): SendAgentMessageCommand | undefined {
+function parseMessageBody(
+  value: unknown,
+): AgentMessageStreamRequest | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return undefined
   }
   const body = value as Record<string, unknown>
   if (
-    typeof body.providerId !== 'string' ||
-    body.providerId.trim().length === 0 ||
+    typeof body.agentId !== 'string' ||
+    body.agentId.trim().length === 0 ||
     typeof body.message !== 'string' ||
     body.message.trim().length === 0
   ) {
@@ -40,7 +49,7 @@ function parseMessageBody(value: unknown): SendAgentMessageCommand | undefined {
   }
 
   return {
-    providerId: body.providerId,
+    agentId: body.agentId,
     message: body.message,
     ...(body.clientRequestId === undefined
       ? {}
@@ -69,12 +78,22 @@ function parseAfterSequence(value: unknown): number | undefined {
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined
 }
 
+/** Переводит внутреннее событие в публичный JSON: наружу отдаётся `agentId`, не `providerId`. */
+function publicActivityEventJson(event: AgentActivityEvent): string {
+  const { providerId, ...rest } = event
+  return JSON.stringify(
+    providerId === undefined ? rest : { ...rest, agentId: providerId },
+  )
+}
+
 /** Записывает одно событие агента в открытый SSE-поток. */
 function writeSseEvent(response: Response, event: AgentActivityEvent): void {
   if (response.writableEnded || response.destroyed) {
     return
   }
-  response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+  response.write(
+    `event: ${event.type}\ndata: ${publicActivityEventJson(event)}\n\n`,
+  )
 }
 
 /** Открывает SSE-ответ и возвращает функцию очистки локального наблюдения. */
@@ -156,27 +175,37 @@ async function streamInvocation(
 /** Запускает сообщение в памяти сервера и отдаёт SSE-поток его событий. */
 export function createAgentMessageStreamHandler(
   runtime: AgentMessageRuntime,
+  agents: AgentAddressSource,
 ): RequestHandler {
   return async (request, response) => {
-    const command = parseMessageBody(request.body)
-    if (command === undefined) {
+    const parsed = parseMessageBody(request.body)
+    if (parsed === undefined) {
       response.status(400).json({
-        error: 'Ожидаются providerId, message и корректные необязательные поля',
+        error: 'Ожидаются agentId, message и корректные необязательные поля',
       })
       return
     }
 
     try {
-      const invocation = runtime.start(command)
+      const { agentId, ...command } = parsed
+      const providerId = await resolveAgentAddress(agents, agentId)
+      const invocation = runtime.start({ ...command, providerId })
       await streamInvocation(runtime, response, invocation.id, 0)
     } catch (error) {
       if (!response.headersSent) {
-        response.status(500).json({
-          error:
-            error instanceof Error
-              ? error.message
-              : 'Не удалось запустить сообщение',
-        })
+        response
+          .status(
+            error instanceof GraphQLError &&
+              error.extensions.code === 'not_found'
+              ? 404
+              : 500,
+          )
+          .json({
+            error:
+              error instanceof Error
+                ? error.message
+                : 'Не удалось запустить сообщение',
+          })
       } else if (!response.writableEnded) {
         response.end()
       }

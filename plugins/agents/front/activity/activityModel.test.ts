@@ -26,7 +26,7 @@ const createEvent = ({
   sequence,
   source: 'message',
   type,
-  providerId: 'core-codex',
+  agentId: 'core-codex',
   conversationId: 'window-1',
   invocationId: 'inv-1',
   payload,
@@ -127,7 +127,7 @@ describe('activityModel', () => {
 
     expect(request).toMatchObject({
       source: 'message',
-      providerId: 'core-codex',
+      agentId: 'core-codex',
       conversationId: 'window-1',
       prompt: 'Проверь файлы',
       status: 'succeeded',
@@ -576,7 +576,7 @@ const createTaskSnapshot = (
   overrides: Partial<AgentTaskView> = {},
 ): AgentTaskView => ({
   id: 'task-1',
-  providerId: 'agent-1',
+  agentId: 'agent-1',
   adapterId: 'core-codex',
   title: 'Проверь журнал',
   status: 'running',
@@ -663,7 +663,7 @@ describe('гидратация сохраняемых задач', () => {
     expect(request).toMatchObject({
       source: 'task',
       taskId: 'task-1',
-      providerId: 'agent-1',
+      agentId: 'agent-1',
       title: 'Проверь журнал',
       prompt: 'Проверь журнал',
       status: 'waiting',

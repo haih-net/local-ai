@@ -25,7 +25,7 @@ function createSource(agents: readonly Agent[]): AgentAddressSource {
 }
 
 describe('resolveAgentAddress', () => {
-  it('без providerId возвращает первого по createdAt агента', async () => {
+  it('без agentId возвращает первого по createdAt агента', async () => {
     const source = createSource([
       agent('late', '2026-12-27T10:00:00.000Z'),
       agent('early', '2026-12-26T10:00:00.000Z'),
@@ -48,7 +48,7 @@ describe('resolveAgentAddress', () => {
     )
   })
 
-  it('возвращает существующего агента по переданному providerId', async () => {
+  it('возвращает существующего агента по переданному agentId', async () => {
     const source = createSource([
       agent('main', '2026-12-26T10:00:00.000Z'),
       agent('other', '2026-12-27T10:00:00.000Z'),
@@ -58,16 +58,18 @@ describe('resolveAgentAddress', () => {
     await expect(resolveAgentAddress(source, ' other ')).resolves.toBe('other')
   })
 
-  it('пропускает зарегистрированный внешний провайдер как есть', async () => {
-    const source: AgentAddressSource = {
-      ...createSource([agent('main', '2026-12-26T10:00:00.000Z')]),
-      hasRegisteredProvider: (id) => id === 'openrouter',
-    }
+  it('не считает внешнего провайдера адресатом агента', async () => {
+    const source = createSource([agent('main', '2026-12-26T10:00:00.000Z')])
 
-    await expect(resolveAgentAddress(source, 'openrouter')).resolves.toBe(
-      'openrouter',
+    const error = await resolveAgentAddress(source, 'openrouter').catch(
+      (caught: unknown) => caught,
     )
-    await expect(resolveAgentAddress(source, 'main')).resolves.toBe('main')
+
+    expect(error).toBeInstanceOf(GraphQLError)
+    expect(error).toMatchObject({
+      message: 'Агент openrouter не найден',
+      extensions: { code: 'not_found' },
+    })
   })
 
   it('выбрасывает not_found с текстом «Агент <id> не найден»', async () => {

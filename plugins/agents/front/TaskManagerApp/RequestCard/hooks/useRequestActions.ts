@@ -109,11 +109,11 @@ export const useRequestActions = (
   const sendMessage = useCallback(
     (rawMessage: string): void => {
       const message = rawMessage.trim()
-      const providerId = request.providerId
+      const agentId = request.agentId
 
       if (
         message.length === 0 ||
-        providerId === undefined ||
+        agentId === undefined ||
         request.source !== 'message'
       ) {
         return
@@ -124,7 +124,7 @@ export const useRequestActions = (
       run(async () => {
         await streamAgentMessage(
           {
-            providerId,
+            agentId,
             conversationId: request.conversationId ?? clientRequestId,
             message,
             clientRequestId,
@@ -138,7 +138,7 @@ export const useRequestActions = (
     },
     [
       request.conversationId,
-      request.providerId,
+      request.agentId,
       request.sessionId,
       request.source,
       run,

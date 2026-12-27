@@ -32,7 +32,7 @@ export interface AgentActivityEvent {
   readonly sequence: number
   readonly source: AgentActivitySource
   readonly type: AgentActivityType
-  readonly providerId?: string
+  readonly agentId?: string
   readonly conversationId?: string
   readonly invocationId?: string
   readonly taskId?: string
@@ -204,7 +204,7 @@ export interface AgentProviderModelCatalog {
 
 /** Тело запроса к потоковому HTTP-эндпоинту агента. */
 export interface AgentStreamRequest {
-  readonly providerId: string
+  readonly agentId: string
   readonly conversationId: string
   readonly message: string
   readonly clientRequestId?: string
@@ -252,7 +252,7 @@ export interface AgentTaskMessage {
 /** Снимок сохраняемой задачи из GraphQL-контракта runtime. */
 export interface AgentTaskView {
   readonly id: string
-  readonly providerId: string
+  readonly agentId: string
   readonly adapterId: string
   readonly title: string
   readonly status: AgentTaskStatusValue
@@ -280,7 +280,7 @@ export interface AgentTaskEventView {
 /** Команда создания сохраняемой задачи. */
 export interface CreateAgentTaskInput {
   readonly clientRequestId: string
-  readonly providerId: string
+  readonly agentId: string
   readonly prompt: string
   readonly title?: string
 }

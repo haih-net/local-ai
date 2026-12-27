@@ -136,9 +136,9 @@ export const TaskManagerRequestCard: React.FC<TaskManagerRequestCardProps> = ({
           {request.source === 'task' ? 'Задача' : 'Диалог'}
         </TaskManagerRequestCardBadgeStyled>
         <TaskManagerRequestCardProviderStyled
-          title={request.providerId ?? undefined}
+          title={request.agentId ?? undefined}
         >
-          {agentName ?? request.providerId ?? 'провайдер не указан'}
+          {agentName ?? request.agentId ?? 'провайдер не указан'}
         </TaskManagerRequestCardProviderStyled>
         <TaskManagerRequestCardTimeStyled>
           {formatActivityTime(request.startedAt)}

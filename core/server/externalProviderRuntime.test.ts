@@ -4,46 +4,25 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
-import type { Knex } from 'knex'
 
-import { createCoreServer } from './createCoreServer'
-import { createDatabase } from './database'
+import { AgentActivityBus } from '../agents/AgentActivityBus'
+import { AgentMessageRuntime } from '../agents/AgentMessageRuntime'
+import { AgentRegistry } from '../agents/AgentRegistry'
+import { getProviderCatalog } from '../agents/providerCatalog'
+import { ServerPluginRuntime } from './ServerPluginRuntime'
 
 /** Каталог установленных плагинов репозитория — в нём живёт worker provider-openai. */
 const PLUGINS_ROOT = resolve(
   fileURLToPath(new URL('../../plugins', import.meta.url)),
 )
 
-interface GraphqlError {
-  readonly message: string
-  readonly extensions?: { readonly code?: string }
-}
-
-interface GraphqlResponse<T> {
-  readonly data?: T
-  readonly errors?: readonly GraphqlError[]
-}
-
-/** Создаёт отдельную SQLite-базу в памяти для изолированного теста. */
-function createInMemoryDatabase(): Knex {
-  vi.stubEnv('DATABASE_CLIENT', 'sqlite')
-  vi.stubEnv('DATABASE_FILENAME', ':memory:')
-  return createDatabase()
-}
-
-/** Выполняет запрос GraphQL и возвращает тело ответа вместе с ошибками. */
-async function requestGraphql<T>(
-  endpoint: string,
-  query: string,
-  variables: Record<string, unknown> = {},
-): Promise<GraphqlResponse<T>> {
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ query, variables }),
-  })
-
-  return (await response.json()) as GraphqlResponse<T>
+/** Собирает реестр провайдеров так же, как это делает ядро при старте. */
+function createRegistry(): AgentRegistry {
+  const registry = new AgentRegistry()
+  for (const provider of getProviderCatalog()) {
+    registry.registerProvider(provider)
+  }
+  return registry
 }
 
 /** Запускает локальную HTTP-подмену OpenAI-совместимого провайдера. */
@@ -87,32 +66,13 @@ async function startFakeProvider(
 
 /** Ждёт, пока worker-плагин зарегистрирует адаптер внешнего провайдера. */
 async function waitForProvider(
-  endpoint: string,
+  registry: AgentRegistry,
   providerId: string,
 ): Promise<void> {
   const deadline = Date.now() + 15_000
 
   while (Date.now() < deadline) {
-    const body = await requestGraphql<{
-      readonly agentProviders: ReadonlyArray<{
-        readonly id: string
-        readonly available: boolean
-        readonly capabilities: {
-          readonly cancellation: boolean
-          readonly toolCalls: boolean
-          readonly continuation: boolean
-        }
-      }>
-    }>(
-      endpoint,
-      '{ agentProviders { id available capabilities { cancellation toolCalls continuation } } }',
-    )
-
-    const provider = body.data?.agentProviders.find(
-      (item) => item.id === providerId,
-    )
-
-    if (provider?.available === true) {
+    if (registry.getProvider(providerId)?.available === true) {
       return
     }
     await new Promise((resolveWait) => setTimeout(resolveWait, 50))
@@ -124,46 +84,30 @@ async function waitForProvider(
 describe('внешние провайдеры в общем runtime', () => {
   it('исполняет сообщение внешнего провайдера через общий runtime и общие возможности', async () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'sk-test-key')
-    const database = createInMemoryDatabase()
-    const server = await createCoreServer({
-      port: 0,
-      pluginsRoot: PLUGINS_ROOT,
-      watchPlugins: false,
-      rootDirectory: resolve(PLUGINS_ROOT, '..'),
-      database,
+    const registry = createRegistry()
+    const pluginRuntime = new ServerPluginRuntime(PLUGINS_ROOT, {
+      watchFiles: false,
+      agentRegistry: registry,
     })
 
-    const endpoint = `${server.url}/api/graphql`
+    const messageRuntime = new AgentMessageRuntime({
+      registry,
+      activity: new AgentActivityBus(),
+    })
+
     let authorization: string | undefined
     const provider = await startFakeProvider((headers) => {
       authorization = headers.authorization
     })
 
     try {
-      await waitForProvider(endpoint, 'openrouter')
+      await pluginRuntime.start()
+      await waitForProvider(registry, 'openrouter')
 
-      const providers = await requestGraphql<{
-        readonly agentProviders: ReadonlyArray<{
-          readonly id: string
-          readonly available: boolean
-          readonly capabilities: {
-            readonly cancellation: boolean
-            readonly toolCalls: boolean
-            readonly continuation: boolean
-            readonly approvals: boolean
-            readonly userInput: boolean
-          }
-        }>
-      }>(
-        endpoint,
-        '{ agentProviders { id available capabilities { cancellation toolCalls continuation approvals userInput } } }',
-      )
-
-      const openrouter = providers.data?.agentProviders.find(
-        (item) => item.id === 'openrouter',
-      )
+      const openrouter = registry.getProvider('openrouter')
 
       expect(openrouter).toMatchObject({
+        id: 'openrouter',
         available: true,
         capabilities: {
           cancellation: true,
@@ -174,82 +118,66 @@ describe('внешние провайдеры в общем runtime', () => {
         },
       })
 
-      const reply = await requestGraphql<{
-        readonly sendAgentMessage: {
-          readonly content: string
-          readonly providerId: string
-        }
-      }>(
-        endpoint,
-        `mutation($providerId: String!, $message: String!, $config: JSON) {
-          sendAgentMessage(providerId: $providerId, message: $message, config: $config) {
-            content providerId
-          }
-        }`,
-        {
-          providerId: 'openrouter',
-          message: 'Привет',
-          config: { model: 'test-model', baseUrl: provider.baseUrl },
-        },
-      )
+      const reply = await messageRuntime.send({
+        providerId: 'openrouter',
+        message: 'Привет',
+        config: { model: 'test-model', baseUrl: provider.baseUrl },
+      })
 
-      expect(reply.errors).toBeUndefined()
-      expect(reply.data?.sendAgentMessage).toMatchObject({
+      expect(reply).toMatchObject({
+        status: 'succeeded',
         content: 'Ответ модели',
         providerId: 'openrouter',
       })
       expect(authorization).toBe('Bearer sk-test-key')
     } finally {
+      await messageRuntime.close()
+      await pluginRuntime.close()
       await provider.close()
-      await server.close()
       vi.unstubAllEnvs()
     }
   }, 30_000)
 
   it('отклоняет секретное поле в конфигурации сообщения и не раскрывает ключ', async () => {
-    const database = createInMemoryDatabase()
-    const server = await createCoreServer({
-      port: 0,
-      pluginsRoot: PLUGINS_ROOT,
-      watchPlugins: false,
-      rootDirectory: resolve(PLUGINS_ROOT, '..'),
-      database,
+    const registry = createRegistry()
+    const pluginRuntime = new ServerPluginRuntime(PLUGINS_ROOT, {
+      watchFiles: false,
+      agentRegistry: registry,
     })
 
-    const endpoint = `${server.url}/api/graphql`
+    const messageRuntime = new AgentMessageRuntime({
+      registry,
+      activity: new AgentActivityBus(),
+    })
+
     const provider = await startFakeProvider()
 
     try {
-      await waitForProvider(endpoint, 'openrouter')
+      await pluginRuntime.start()
+      await waitForProvider(registry, 'openrouter')
 
-      const reply = await requestGraphql<{
-        readonly sendAgentMessage: { readonly content: string }
-      }>(
-        endpoint,
-        `mutation($providerId: String!, $message: String!, $config: JSON) {
-          sendAgentMessage(providerId: $providerId, message: $message, config: $config) {
-            content
-          }
-        }`,
-        {
-          providerId: 'openrouter',
-          message: 'Привет',
-          config: {
-            model: 'test-model',
-            baseUrl: provider.baseUrl,
-            apiKey: 'sk-secret-value',
-          },
+      const reply = await messageRuntime.send({
+        providerId: 'openrouter',
+        message: 'Привет',
+        config: {
+          model: 'test-model',
+          baseUrl: provider.baseUrl,
+          apiKey: 'sk-secret-value',
         },
-      )
-
-      expect(reply.errors?.[0]).toMatchObject({
-        extensions: { code: 'validation' },
       })
-      expect(reply.errors?.[0]?.message).toContain('apiKey')
+
+      expect(reply).toMatchObject({
+        status: 'failed',
+        error: { code: 'validation' },
+      })
+      if (reply.status === 'failed') {
+        expect(reply.error.message).toContain('apiKey')
+      }
       expect(JSON.stringify(reply)).not.toContain('sk-secret-value')
     } finally {
+      await messageRuntime.close()
+      await pluginRuntime.close()
       await provider.close()
-      await server.close()
       vi.unstubAllEnvs()
     }
   }, 30_000)

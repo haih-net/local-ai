@@ -177,7 +177,7 @@ const createActivityRequest = (
     key,
     source: event.source,
     id,
-    ...(event.providerId === undefined ? {} : { providerId: event.providerId }),
+    ...(event.agentId === undefined ? {} : { agentId: event.agentId }),
     ...(event.conversationId === undefined
       ? {}
       : { conversationId: event.conversationId }),
@@ -693,7 +693,7 @@ const createTaskRequest = (task: AgentTaskView): ActivityRequest => ({
   source: 'task',
   id: task.id,
   taskId: task.id,
-  providerId: task.providerId,
+  agentId: task.agentId,
   title: task.title,
   prompt: '',
   status: 'unknown',
@@ -779,7 +779,7 @@ const applyAuthoritativeTaskSnapshot = (
     source: 'task',
     id: task.id,
     taskId: task.id,
-    providerId: task.providerId,
+    agentId: task.agentId,
     title: task.title.length > 0 ? task.title : request.title,
     prompt: prompt.length > 0 ? prompt : request.prompt,
     status,
@@ -810,8 +810,8 @@ const fillTaskSnapshotGaps = (
     ...request,
     ...(task.title.length === 0 ? {} : { title: task.title }),
     ...(request.prompt.length === 0 && prompt.length > 0 ? { prompt } : {}),
-    ...(request.providerId === undefined && task.providerId.length > 0
-      ? { providerId: task.providerId }
+    ...(request.agentId === undefined && task.agentId.length > 0
+      ? { agentId: task.agentId }
       : {}),
     ...(request.sessionId === undefined && task.sessionId !== undefined
       ? { sessionId: task.sessionId }
@@ -872,8 +872,8 @@ const fillRequestGaps = (
   ...(request.prompt.length === 0 && hydrated.prompt.length > 0
     ? { prompt: hydrated.prompt }
     : {}),
-  ...(request.providerId === undefined && hydrated.providerId !== undefined
-    ? { providerId: hydrated.providerId }
+  ...(request.agentId === undefined && hydrated.agentId !== undefined
+    ? { agentId: hydrated.agentId }
     : {}),
   ...(request.sessionId === undefined && hydrated.sessionId !== undefined
     ? { sessionId: hydrated.sessionId }
@@ -1018,7 +1018,7 @@ const withEventMetadata = (
   ...request,
   updatedAt: event.createdAt,
   lastSequence: Math.max(request.lastSequence, event.sequence),
-  ...(event.providerId === undefined ? {} : { providerId: event.providerId }),
+  ...(event.agentId === undefined ? {} : { agentId: event.agentId }),
   ...(event.conversationId === undefined
     ? {}
     : { conversationId: event.conversationId }),

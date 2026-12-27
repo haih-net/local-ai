@@ -23,7 +23,7 @@ export const TaskManagerRequestCardActions: React.FC<
   const isActive = isActiveActivityStatus(request.status)
   const isTask = request.source === 'task'
   const canSendMessage =
-    request.source === 'message' && request.providerId !== undefined
+    request.source === 'message' && request.agentId !== undefined
 
   /** Запоминает текст продолжения задачи или нового сообщения. */
   const handleChange = useCallback(

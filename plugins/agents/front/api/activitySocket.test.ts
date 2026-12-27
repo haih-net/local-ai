@@ -40,7 +40,7 @@ const createActivityMessage = (event: ActivityMessage): unknown => ({
       sequence: event.sequence,
       source: 'MESSAGE',
       type: event.type,
-      providerId: 'agent-1',
+      agentId: 'agent-1',
       conversationId: 'window-1',
       invocationId: 'inv-1',
       taskId: null,

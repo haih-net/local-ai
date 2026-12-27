@@ -36,7 +36,7 @@ const TASK_TURN_FIELDS = `
 /** Поля снимка сохраняемой задачи в GraphQL-контракте runtime. */
 const TASK_FIELDS = `
   id
-  providerId
+  agentId
   adapterId
   title
   status
@@ -68,13 +68,13 @@ const AGENT_TASK_EVENTS_QUERY = `query AgentTaskEvents($afterSequence: Int, $lim
 
 const CREATE_AGENT_TASK_MUTATION = `mutation CreateAgentTask(
   $clientRequestId: String!
-  $providerId: String!
+  $agentId: String!
   $prompt: String!
   $title: String
 ) {
   createAgentTask(
     clientRequestId: $clientRequestId
-    providerId: $providerId
+    agentId: $agentId
     prompt: $prompt
     title: $title
   ) { ${TASK_FIELDS} }
@@ -148,7 +148,7 @@ interface GraphqlAgentTaskMessage {
 
 interface GraphqlAgentTask {
   readonly id: string
-  readonly providerId: string
+  readonly agentId: string
   readonly adapterId: string
   readonly title: string
   readonly status: string
@@ -259,7 +259,7 @@ const normalizeAgentTask = (task: GraphqlAgentTask): AgentTaskView => {
 
   return {
     id: task.id,
-    providerId: task.providerId,
+    agentId: task.agentId,
     adapterId: task.adapterId,
     title: task.title,
     status: normalizeTaskStatus(task.status),
@@ -325,7 +325,7 @@ export async function createAgentTask(
     readonly createAgentTask: GraphqlAgentTask
   }>(CREATE_AGENT_TASK_MUTATION, {
     clientRequestId: input.clientRequestId,
-    providerId: input.providerId,
+    agentId: input.agentId,
     prompt: input.prompt,
     ...(input.title === undefined ? {} : { title: input.title }),
   })

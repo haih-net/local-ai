@@ -33,7 +33,7 @@ interface ActiveStream {
 
 /** Ведёт реплики окна и восстанавливает наблюдение за вызовом после перезагрузки. */
 export const useAgentChat = (
-  providerId: string | undefined,
+  agentId: string | undefined,
 ): AgentChatController => {
   const [turns, setTurns] = useState<readonly MainAgentTurn[]>([])
   const [isStreaming, setIsStreaming] = useState(false)
@@ -207,7 +207,7 @@ export const useAgentChat = (
       activeStreamRef.current = undefined
       isStreamingRef.current = false
     }
-  }, [providerId])
+  }, [agentId])
 
   /** Восстанавливает наблюдение за активным вызовом выбранного агента. */
   useEffect(() => {
@@ -215,13 +215,13 @@ export const useAgentChat = (
     setContext(undefined)
     conversationIdRef.current = createClientId()
     sessionIdRef.current =
-      providerId === undefined ? undefined : getStoredSessionId(providerId)
+      agentId === undefined ? undefined : getStoredSessionId(agentId)
 
-    if (providerId === undefined) {
+    if (agentId === undefined) {
       return
     }
 
-    const stored = getStoredActiveInvocation(providerId)
+    const stored = getStoredActiveInvocation(agentId)
 
     if (stored !== undefined) {
       conversationIdRef.current = stored.conversationId
@@ -234,13 +234,13 @@ export const useAgentChat = (
           : [...current, createMainAgentTurn(stored.turnId, stored.prompt)],
       )
       followInvocation({
-        agentId: providerId,
+        agentId,
         invocationId: stored.turnId,
         turnId: stored.turnId,
         afterSequence: 0,
       })
     }
-  }, [followInvocation, providerId])
+  }, [followInvocation, agentId])
 
   /** Просит сервер отменить активный вызов отдельной командой. */
   const stop = useCallback((): void => {
@@ -304,7 +304,7 @@ export const useAgentChat = (
 
       if (
         message.length === 0 ||
-        providerId === undefined ||
+        agentId === undefined ||
         isStreamingRef.current
       ) {
         return
@@ -313,7 +313,7 @@ export const useAgentChat = (
       const turnId = createClientId()
       const conversationId = conversationIdRef.current
       const request: AgentStreamRequest = {
-        providerId,
+        agentId,
         conversationId,
         message,
         clientRequestId: turnId,
@@ -322,9 +322,9 @@ export const useAgentChat = (
           : { sessionId: sessionIdRef.current }),
       }
 
-      storeActiveInvocation(providerId, {
+      storeActiveInvocation(agentId, {
         turnId,
-        providerId,
+        agentId,
         conversationId,
         prompt: message,
         ...(sessionIdRef.current === undefined
@@ -333,14 +333,14 @@ export const useAgentChat = (
       })
       setTurns((current) => [...current, createMainAgentTurn(turnId, message)])
       followInvocation({
-        agentId: providerId,
+        agentId,
         invocationId: turnId,
         turnId,
         afterSequence: 0,
         startRequest: request,
       })
     },
-    [followInvocation, providerId],
+    [followInvocation, agentId],
   )
 
   return { turns, isStreaming, context, send, stop }

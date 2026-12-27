@@ -6,8 +6,6 @@ import type { Agent } from '../agents/AgentService'
 export interface AgentAddressSource {
   readonly list: () => Promise<readonly Agent[]>
   readonly get: (id: string) => Promise<Agent | undefined>
-  /** Проверяет, зарегистрирован ли провайдер-не-агент (внешний адаптер вроде openrouter). */
-  readonly hasRegisteredProvider?: (id: string) => boolean
 }
 
 /** Сравнивает агентов по дате создания, при равенстве — по id. */
@@ -27,14 +25,15 @@ function notFound(message: string): GraphQLError {
 }
 
 /**
- * Резолвит адресата запроса к агенту: пустой `providerId` означает
- * основного агента (первый по `createdAt`), заданный — должен существовать.
+ * Резолвит адресата запроса к агенту через `AgentService`: пустой `agentId`
+ * означает основного агента (первый по `createdAt`), заданный должен
+ * существовать среди агентов. Внешние провайдеры адресатами не являются.
  */
 export async function resolveAgentAddress(
   agents: AgentAddressSource,
-  requestedProviderId: string | null | undefined,
+  requestedAgentId: string | null | undefined,
 ): Promise<string> {
-  const requested = requestedProviderId?.trim() ?? ''
+  const requested = requestedAgentId?.trim() ?? ''
 
   if (requested.length === 0) {
     const primary = (await agents.list()).slice().sort(comparePrimaryAgents)[0]
@@ -47,10 +46,6 @@ export async function resolveAgentAddress(
   const agent = await agents.get(requested)
   if (agent !== undefined) {
     return agent.id
-  }
-
-  if (agents.hasRegisteredProvider?.(requested) === true) {
-    return requested
   }
 
   throw notFound(`Агент ${requested} не найден`)

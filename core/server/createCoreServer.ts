@@ -176,7 +176,6 @@ export const createCoreServer = async (
     agentService,
     agentConfigService,
     agentProviderPool,
-    agentRegistry,
     providerModelService,
     desktopShortcutService,
   })
@@ -238,7 +237,7 @@ export const createCoreServer = async (
   app.post(
     '/agents/stream',
     express.json({ limit: '128kb' }),
-    createAgentMessageStreamHandler(messageRuntime),
+    createAgentMessageStreamHandler(messageRuntime, agentService),
   )
   app.get(
     '/agents/invocations/:invocationId/stream',

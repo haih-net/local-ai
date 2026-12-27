@@ -68,7 +68,7 @@ export const TaskManagerApp: React.FC = () => {
     async (input: CreateAgentTaskFormInput): Promise<void> => {
       const task = await createAgentTask({
         clientRequestId: createClientId(),
-        providerId: input.providerId,
+        agentId: input.agentId,
         prompt: input.prompt,
         ...(input.title === undefined ? {} : { title: input.title }),
       })
@@ -81,9 +81,9 @@ export const TaskManagerApp: React.FC = () => {
   /** Возвращает имя агента для подписи карточки, если оно известно. */
   const agentNameFor = useCallback(
     (request: ActivityRequest): string | undefined =>
-      request.providerId === undefined
+      request.agentId === undefined
         ? undefined
-        : agentNames.get(request.providerId),
+        : agentNames.get(request.agentId),
     [agentNames],
   )
 

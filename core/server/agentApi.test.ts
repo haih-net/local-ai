@@ -76,9 +76,14 @@ async function createTestAgent(endpoint: string): Promise<string> {
   return data.createAgent.id
 }
 
+interface GraphqlErrorView {
+  readonly message: string
+  readonly extensions?: { readonly code?: string }
+}
+
 interface GraphqlResponse<T> {
   readonly data?: T
-  readonly errors?: ReadonlyArray<{ readonly message: string }>
+  readonly errors?: ReadonlyArray<GraphqlErrorView>
 }
 
 interface TaskView {
@@ -107,6 +112,48 @@ async function queryGraphql<T>(
     throw new Error('GraphQL не вернул data')
   }
   return body.data
+}
+
+/** Выполняет GraphQL-запрос и возвращает и данные, и ошибки как есть. */
+async function requestGraphql<T>(
+  endpoint: string,
+  query: string,
+  variables: Record<string, unknown> = {},
+): Promise<GraphqlResponse<T>> {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ query, variables }),
+  })
+
+  return (await response.json()) as GraphqlResponse<T>
+}
+
+/** Создаёт второго и следующих агентов на уже существующей конфигурации. */
+async function createAgentOnConfig(
+  endpoint: string,
+  name: string,
+): Promise<string> {
+  const configurations = await queryGraphql<{
+    readonly agentConfigs: ReadonlyArray<{ readonly id: string }>
+  }>(endpoint, '{ agentConfigs { id } }')
+
+  const configId = configurations.agentConfigs[0]?.id
+  if (configId === undefined) {
+    throw new Error('В тесте нет ни одной конфигурации агента')
+  }
+
+  const data = await queryGraphql<{
+    readonly createAgent: { readonly id: string }
+  }>(
+    endpoint,
+    `mutation($configId: String!, $name: String!) {
+      createAgent(name: $name, configId: $configId) { id }
+    }`,
+    { configId, name },
+  )
+
+  return data.createAgent.id
 }
 
 /** Создаёт исполняемый Codex-заглушку для API-сценариев без сетевой модели. */
@@ -186,6 +233,55 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (message.method === 'turn/start') {
     send({ id: message.id, result: { turn: { id: 'api-turn' } } })
     complete(message.params.threadId, message.params.input[0].text)
+    return
+  }
+  if (message.method === 'thread/list') {
+    const fs = require('node:fs')
+    const path = require('node:path')
+    const agentId = process.env.LOCAL_AI_AGENT_ID || ''
+    let data = [
+      {
+        id: 'dialog-old',
+        name: 'Старый диалог',
+        preview: 'первый',
+        createdAt: 1766800000,
+        updatedAt: 1766800100,
+        originator: 'local-ai-core:' + agentId,
+        parentThreadId: null,
+      },
+      {
+        id: 'dialog-new',
+        name: 'Новый диалог',
+        preview: 'второй',
+        createdAt: 1766800000,
+        updatedAt: 1766800300,
+        originator: 'local-ai-core:' + agentId,
+        parentThreadId: null,
+      },
+      {
+        id: 'dialog-foreign',
+        name: 'Чужой диалог',
+        preview: 'чужой',
+        createdAt: 1766800000,
+        updatedAt: 1766800400,
+        originator: 'local-ai-core:another-agent',
+        parentThreadId: null,
+      },
+      {
+        id: 'dialog-sub',
+        name: 'Субагент',
+        preview: 'подзадача',
+        createdAt: 1766800000,
+        updatedAt: 1766800500,
+        originator: 'local-ai-core:' + agentId,
+        parentThreadId: 'dialog-old',
+      },
+    ]
+    const dialogsFile = path.join(process.cwd(), 'dialogs.json')
+    if (fs.existsSync(dialogsFile)) {
+      data = JSON.parse(fs.readFileSync(dialogsFile, 'utf8'))
+    }
+    send({ id: message.id, result: { data, nextCursor: null } })
     return
   }
   if (message.method === 'turn/interrupt') {
@@ -1309,6 +1405,321 @@ describe('GraphQL API агентов', () => {
       expect(errorLog).toHaveBeenCalled()
     } finally {
       errorLog.mockRestore()
+      await server.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+  it('sendAgentMessage и createAgentTask без providerId идут основному агенту, с несуществующим — not_found', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-address-'))
+    const binary = await createFakeCodex(root)
+    const database = createInMemoryDatabase()
+    const server = await createCoreServer({
+      port: 0,
+      pluginsRoot: root,
+      watchPlugins: false,
+      dataDir: join(root, 'data'),
+      rootDirectory: root,
+      database,
+      codex: { binary },
+    })
+
+    const endpoint = `${server.url}/api/graphql`
+    const firstAgentId = await createTestAgent(endpoint)
+    const primaryAgentId = await createAgentOnConfig(endpoint, 'Основной агент')
+    const otherAgentId = await createAgentOnConfig(endpoint, 'Второй агент')
+
+    // Основной — с самой ранней датой создания, независимо от порядка вставки.
+    await database('agents')
+      .where({ id: primaryAgentId })
+      .update({ createdAt: '2026-12-26T00:00:00.000Z' })
+    await database('agents')
+      .where({ id: otherAgentId })
+      .update({ createdAt: '2026-12-27T00:00:00.000Z' })
+    await database('agents')
+      .where({ id: firstAgentId })
+      .update({ createdAt: '2026-12-27T12:00:00.000Z' })
+
+    try {
+      const defaultMessage = await queryGraphql<{
+        readonly sendAgentMessage: {
+          readonly content: string
+          readonly providerId: string
+        }
+      }>(
+        endpoint,
+        `mutation {
+          sendAgentMessage(message: "API") { content providerId }
+        }`,
+      )
+
+      expect(defaultMessage.sendAgentMessage).toEqual({
+        content: 'API ответ',
+        providerId: primaryAgentId,
+      })
+
+      const explicitMessage = await queryGraphql<{
+        readonly sendAgentMessage: {
+          readonly content: string
+          readonly providerId: string
+        }
+      }>(
+        endpoint,
+        `mutation($providerId: String!) {
+          sendAgentMessage(providerId: $providerId, message: "API") {
+            content
+            providerId
+          }
+        }`,
+        { providerId: otherAgentId },
+      )
+
+      expect(explicitMessage.sendAgentMessage).toEqual({
+        content: 'API ответ',
+        providerId: otherAgentId,
+      })
+
+      const missingMessage = await requestGraphql<unknown>(
+        endpoint,
+        `mutation {
+          sendAgentMessage(providerId: "no-such-agent", message: "API") {
+            content
+          }
+        }`,
+      )
+
+      expect(missingMessage.errors?.[0]).toMatchObject({
+        message: 'Агент no-such-agent не найден',
+        extensions: { code: 'not_found' },
+      })
+
+      const defaultTask = await queryGraphql<{
+        readonly createAgentTask: {
+          readonly id: string
+          readonly providerId: string
+        }
+      }>(
+        endpoint,
+        `mutation {
+          createAgentTask(clientRequestId: "address-default", prompt: "API") {
+            id
+            providerId
+          }
+        }`,
+      )
+
+      expect(defaultTask.createAgentTask.providerId).toBe(primaryAgentId)
+
+      const explicitTask = await queryGraphql<{
+        readonly createAgentTask: {
+          readonly id: string
+          readonly providerId: string
+        }
+      }>(
+        endpoint,
+        `mutation($providerId: String!) {
+          createAgentTask(
+            clientRequestId: "address-explicit"
+            providerId: $providerId
+            prompt: "API"
+          ) { id providerId }
+        }`,
+        { providerId: otherAgentId },
+      )
+
+      expect(explicitTask.createAgentTask.providerId).toBe(otherAgentId)
+
+      const missingTask = await requestGraphql<unknown>(
+        endpoint,
+        `mutation {
+          createAgentTask(
+            clientRequestId: "address-missing"
+            providerId: "no-such-agent"
+            prompt: "API"
+          ) { id }
+        }`,
+      )
+
+      expect(missingTask.errors?.[0]).toMatchObject({
+        message: 'Агент no-such-agent не найден',
+        extensions: { code: 'not_found' },
+      })
+    } finally {
+      await server.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('без агентов sendAgentMessage и createAgentTask возвращают понятный not_found', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-empty-'))
+    const binary = await createFakeCodex(root)
+    const server = await createCoreServer({
+      port: 0,
+      pluginsRoot: root,
+      watchPlugins: false,
+      dataDir: join(root, 'data'),
+      rootDirectory: root,
+      database: createInMemoryDatabase(),
+      codex: { binary },
+    })
+
+    const endpoint = `${server.url}/api/graphql`
+    try {
+      const message = await requestGraphql<unknown>(
+        endpoint,
+        `mutation { sendAgentMessage(message: "API") { content } }`,
+      )
+
+      expect(message.errors?.[0]).toMatchObject({
+        message: 'Не найдено ни одного агента: сначала создайте агента',
+        extensions: { code: 'not_found' },
+      })
+
+      const task = await requestGraphql<unknown>(
+        endpoint,
+        `mutation {
+          createAgentTask(clientRequestId: "no-agents", prompt: "API") { id }
+        }`,
+      )
+
+      expect(task.errors?.[0]).toMatchObject({
+        message: 'Не найдено ни одного агента: сначала создайте агента',
+        extensions: { code: 'not_found' },
+      })
+    } finally {
+      await server.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('agentDialogs отдаёт диалоги агента по originator, сортирует по updatedAt и ограничивает limit', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-dialogs-'))
+    const binary = await createFakeCodex(root)
+    const server = await createCoreServer({
+      port: 0,
+      pluginsRoot: root,
+      watchPlugins: false,
+      dataDir: join(root, 'data'),
+      rootDirectory: root,
+      database: createInMemoryDatabase(),
+      codex: { binary },
+    })
+
+    const endpoint = `${server.url}/api/graphql`
+    try {
+      const firstAgentId = await createTestAgent(endpoint)
+      const secondAgentId = await createAgentOnConfig(endpoint, 'Без диалогов')
+
+      await writeFile(
+        join(root, 'dialogs.json'),
+        JSON.stringify([
+          {
+            id: 'dialog-old',
+            name: 'Старый диалог',
+            preview: 'первый',
+            createdAt: 1_766_800_000,
+            updatedAt: 1_766_800_100,
+            originator: `local-ai-core:${firstAgentId}`,
+            parentThreadId: null,
+          },
+          {
+            id: 'dialog-new',
+            name: 'Новый диалог',
+            preview: 'второй',
+            createdAt: 1_766_800_000,
+            updatedAt: 1_766_800_300,
+            originator: `local-ai-core:${firstAgentId}`,
+            parentThreadId: null,
+          },
+          {
+            id: 'dialog-foreign',
+            name: 'Чужой диалог',
+            preview: 'чужой',
+            createdAt: 1_766_800_000,
+            updatedAt: 1_766_800_400,
+            originator: 'local-ai-core:another-agent',
+            parentThreadId: null,
+          },
+          {
+            id: 'dialog-sub',
+            name: 'Субагент',
+            preview: 'подзадача',
+            createdAt: 1_766_800_000,
+            updatedAt: 1_766_800_500,
+            originator: `local-ai-core:${firstAgentId}`,
+            parentThreadId: 'dialog-old',
+          },
+        ]),
+        'utf8',
+      )
+
+      const dialogs = await queryGraphql<{
+        readonly agentDialogs: ReadonlyArray<{
+          readonly id: string
+          readonly title: string | null
+          readonly preview: string
+          readonly createdAt: string
+          readonly updatedAt: string
+        }>
+      }>(
+        endpoint,
+        `query($agentId: String!) {
+          agentDialogs(agentId: $agentId) {
+            id
+            title
+            preview
+            createdAt
+            updatedAt
+          }
+        }`,
+        { agentId: firstAgentId },
+      )
+
+      expect(dialogs.agentDialogs.map((dialog) => dialog.id)).toEqual([
+        'dialog-new',
+        'dialog-old',
+      ])
+      expect(dialogs.agentDialogs[0]).toEqual({
+        id: 'dialog-new',
+        title: 'Новый диалог',
+        preview: 'второй',
+        createdAt: new Date(1_766_800_000_000).toISOString(),
+        updatedAt: new Date(1_766_800_300_000).toISOString(),
+      })
+
+      const limited = await queryGraphql<{
+        readonly agentDialogs: ReadonlyArray<{ readonly id: string }>
+      }>(
+        endpoint,
+        `query($agentId: String!) {
+          agentDialogs(agentId: $agentId, limit: 1) { id }
+        }`,
+        { agentId: firstAgentId },
+      )
+
+      expect(limited.agentDialogs.map((dialog) => dialog.id)).toEqual([
+        'dialog-new',
+      ])
+
+      const empty = await queryGraphql<{
+        readonly agentDialogs: ReadonlyArray<{ readonly id: string }>
+      }>(
+        endpoint,
+        `query($agentId: String!) { agentDialogs(agentId: $agentId) { id } }`,
+        { agentId: secondAgentId },
+      )
+
+      expect(empty.agentDialogs).toEqual([])
+
+      const missing = await requestGraphql<unknown>(
+        endpoint,
+        `{ agentDialogs(agentId: "no-such-agent") { id } }`,
+      )
+
+      expect(missing.errors?.[0]).toMatchObject({
+        message: 'Агент no-such-agent не найден',
+        extensions: { code: 'not_found' },
+      })
+    } finally {
       await server.close()
       await rm(root, { recursive: true, force: true })
     }

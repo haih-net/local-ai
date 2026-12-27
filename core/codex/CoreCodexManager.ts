@@ -8,6 +8,11 @@ import type {
   AgentTokenUsage,
   AgentTurnResult,
 } from '../agents/contracts'
+import {
+  codexAgentOriginator,
+  mapCoreCodexThreadList,
+  type CoreCodexThreadSummary,
+} from './codexThreads'
 
 /** Скалярное значение настройки Codex, передаваемой процессу параметром `-c`. */
 export type CoreCodexConfigValue = string | number | boolean
@@ -24,6 +29,10 @@ export interface CoreCodexTurnRequest {
   readonly turnId: string
   readonly prompt: string
   readonly sessionId?: string
+  /** id агента Local AI: попадает в `clientInfo.name` (`local-ai-core:<agentId>`) и `originator` треда. */
+  readonly agentId?: string
+  /** имя агента Local AI: передаётся дочернему процессу в `LOCAL_AI_AGENT_NAME`. */
+  readonly agentName?: string
   readonly model?: string
   readonly modelProvider?: string
   readonly reasoningEffort?: string
@@ -66,6 +75,18 @@ export interface CoreCodexModelWindowRequest {
 export type CoreCodexModelWindowResolver = (
   request: CoreCodexModelWindowRequest,
 ) => Promise<number | null>
+
+/** Ограничения чтения списка тредов Codex для диалогов агента. */
+export interface CoreCodexListThreadsOptions {
+  /** id агента Local AI: попадает в `clientInfo.name` и `LOCAL_AI_AGENT_ID`. */
+  readonly agentId?: string
+  /** Размер страницы `thread/list`, по умолчанию 100. */
+  readonly pageSize?: number
+  /** Максимум страниц, чтобы не читать бесконечно длинную историю. */
+  readonly maxPages?: number
+  /** Таймаут одного JSON-RPC-запроса к Codex, мс. */
+  readonly timeoutMs?: number
+}
 
 /** Ограничения и пути, которые менеджер использует для дочерних процессов. */
 export interface CoreCodexManagerOptions {
@@ -180,7 +201,7 @@ export class CoreCodexManager {
     try {
       child = spawn(this.binary, buildAppServerArgs(request), {
         cwd: this.workingDirectory,
-        env: this.buildEnvironment(),
+        env: this.buildEnvironment(request),
         stdio: ['pipe', 'pipe', 'pipe'],
         detached: process.platform !== 'win32',
       })
@@ -311,6 +332,74 @@ export class CoreCodexManager {
     )
   }
 
+  /**
+   * Читает треды конфигурации агента отдельным короткоживущим app-server
+   * (`initialize` → `thread/list` с пагинацией) и возвращает их сводки.
+   */
+  async listThreads(
+    options: CoreCodexListThreadsOptions = {},
+  ): Promise<readonly CoreCodexThreadSummary[]> {
+    if (this.closing) {
+      throw new Error('Core-Codex уже остановлен')
+    }
+    const pageSize = options.pageSize ?? 100
+    const maxPages = options.maxPages ?? 50
+    const timeoutMs = options.timeoutMs ?? 20_000
+    let child: ChildProcessWithoutNullStreams
+    try {
+      child = spawn(this.binary, ['app-server', '--listen', 'stdio://'], {
+        cwd: this.workingDirectory,
+        env: this.buildProcessEnvironment(options.agentId),
+        stdio: ['pipe', 'pipe', 'pipe'],
+        detached: process.platform !== 'win32',
+      })
+    } catch (error) {
+      throw new Error(
+        `Не удалось запустить Codex: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+
+    const session = new CodexReadSession(
+      child,
+      this.maxLineBytes,
+      this.killTimeoutMs,
+      timeoutMs,
+    )
+
+    try {
+      const threads: CoreCodexThreadSummary[] = []
+      await session.request('initialize', {
+        clientInfo: {
+          name: codexAgentOriginator(options.agentId),
+          title: 'Ядро Local AI',
+          version: '0.1.0',
+        },
+        capabilities: null,
+      })
+      let cursor: string | null = null
+      for (let page = 0; page < maxPages; page += 1) {
+        const result = await session.request('thread/list', {
+          limit: pageSize,
+          useStateDbOnly: true,
+          archived: false,
+          sortKey: 'updated_at',
+          sortDirection: 'desc',
+          ...(cursor === null ? {} : { cursor }),
+        })
+
+        const mapped = mapCoreCodexThreadList(result)
+        threads.push(...mapped.threads)
+        cursor = mapped.nextCursor
+        if (cursor === null) {
+          break
+        }
+      }
+      return threads
+    } finally {
+      await session.close()
+    }
+  }
+
   /** Выполняет initialize, открывает или продолжает тред и запускает один ход. */
   private async runTurn(
     run: ActiveCodexRun,
@@ -319,7 +408,7 @@ export class CoreCodexManager {
   ): Promise<void> {
     await this.request(run, 'initialize', {
       clientInfo: {
-        name: 'local-ai-core',
+        name: codexAgentOriginator(request.agentId),
         title: 'Ядро Local AI',
         version: '0.1.0',
       },
@@ -1064,12 +1153,191 @@ export class CoreCodexManager {
     run.killTimer.unref()
   }
 
-  /** Передаёт Codex окружение процесса и выбранный CODEX_HOME. */
-  private buildEnvironment(): NodeJS.ProcessEnv {
+  /** Готовит базовое окружение дочернего Codex: процесс, CODEX_HOME и CI. */
+  private buildProcessEnvironment(agentId?: string): NodeJS.ProcessEnv {
     const environment: NodeJS.ProcessEnv = { ...this.environment }
     environment.CODEX_HOME = this.homeDirectory
     environment.CI = '1'
+    const normalizedAgentId = agentId?.trim()
+    if (normalizedAgentId !== undefined && normalizedAgentId.length > 0) {
+      environment.LOCAL_AI_AGENT_ID = normalizedAgentId
+    }
     return environment
+  }
+
+  /** Передаёт Codex окружение процесса, CODEX_HOME и адресата запроса. */
+  private buildEnvironment(request: CoreCodexTurnRequest): NodeJS.ProcessEnv {
+    const environment = this.buildProcessEnvironment(request.agentId)
+    const agentName = request.agentName?.trim()
+    if (agentName !== undefined && agentName.length > 0) {
+      environment.LOCAL_AI_AGENT_NAME = agentName
+    }
+    return environment
+  }
+}
+
+/**
+ * Короткоживущая JSON-RPC-сессия app-server для чтения данных без хода:
+ * отправляет запросы по stdin, разбирает ответы из stdout и закрывает процесс.
+ */
+class CodexReadSession {
+  private readonly pending = new Map<number, PendingRequest>()
+  private readonly decoder: JsonLineDecoder
+  private readonly exited: Promise<void>
+  private nextId = 1
+  private closed = false
+
+  /** Подписывается на stdout и завершение дочернего процесса Codex. */
+  constructor(
+    private readonly child: ChildProcessWithoutNullStreams,
+    maxLineBytes: number,
+    private readonly killTimeoutMs: number,
+    private readonly timeoutMs: number,
+  ) {
+    this.decoder = new JsonLineDecoder(maxLineBytes)
+    this.exited = new Promise<void>((resolve) => {
+      child.once('close', () => resolve())
+    })
+    child.stdin.on('error', () => undefined)
+    child.stdout.on('data', (chunk: Buffer) => {
+      try {
+        for (const line of this.decoder.push(chunk)) {
+          this.handleLine(line)
+        }
+      } catch (error) {
+        this.fail(error instanceof Error ? error : new Error(String(error)))
+      }
+    })
+    child.on('error', (error) => {
+      this.fail(new Error(`Не удалось запустить Codex: ${error.message}`))
+    })
+    child.on('close', () => {
+      this.fail(new Error('Соединение с Codex закрыто'))
+    })
+  }
+
+  /** Отправляет запрос и ждёт парный ответ; по таймауту закрывает сессию. */
+  request(
+    method: string,
+    params: Readonly<Record<string, unknown>>,
+  ): Promise<unknown> {
+    if (this.closed) {
+      return Promise.reject(new Error('Соединение с Codex закрыто'))
+    }
+    const id = this.nextId++
+    return new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.fail(
+          new Error(`Codex не ответил на ${method} за ${this.timeoutMs} мс`),
+        )
+      }, this.timeoutMs)
+
+      timer.unref()
+      this.pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer)
+          resolve(value)
+        },
+        reject: (error) => {
+          clearTimeout(timer)
+          reject(error)
+        },
+      })
+      try {
+        this.child.stdin.write(`${JSON.stringify({ id, method, params })}\n`)
+      } catch (error) {
+        this.fail(error instanceof Error ? error : new Error(String(error)))
+      }
+    })
+  }
+
+  /** Аккуратно закрывает stdin и завершает процесс Codex с резервным SIGKILL. */
+  async close(): Promise<void> {
+    if (!this.closed) {
+      this.closed = true
+      this.rejectPending(new Error('Соединение с Codex закрыто'))
+      this.terminate()
+    }
+    await this.exited
+  }
+
+  /** Разбирает один JSON-RPC-кадр: ответ сопоставляется ожидающему запросу. */
+  private handleLine(line: string): void {
+    if (line.trim().length === 0) {
+      return
+    }
+    const parsed: unknown = JSON.parse(line)
+    if (!isRecord(parsed)) {
+      throw new Error('JSON-RPC-кадр Codex не является объектом')
+    }
+    if (parsed.id !== undefined && parsed.method !== undefined) {
+      // Серверные запросы при чтении не ожидаются: отвечаем отказом.
+      this.write({
+        id: parsed.id,
+        error: { code: -32601, message: 'Метод не поддерживается' },
+      })
+      return
+    }
+    const id = typeof parsed.id === 'number' ? parsed.id : undefined
+    if (id === undefined) {
+      return
+    }
+    const pending = this.pending.get(id)
+    if (pending === undefined) {
+      return
+    }
+    this.pending.delete(id)
+    if (parsed.error !== undefined) {
+      pending.reject(new Error(rpcErrorMessage(parsed.error)))
+    } else {
+      pending.resolve(parsed.result)
+    }
+  }
+
+  /** Передаёт кадр в stdin, не роняя вызывающий код при обрыве соединения. */
+  private write(message: Readonly<Record<string, unknown>>): void {
+    if (this.closed) {
+      return
+    }
+    try {
+      this.child.stdin.write(`${JSON.stringify(message)}\n`)
+    } catch (error) {
+      this.fail(error instanceof Error ? error : new Error(String(error)))
+    }
+  }
+
+  /** Завершает сессию и отклоняет все ожидающие запросы одной ошибкой. */
+  private fail(error: Error): void {
+    if (this.closed) {
+      return
+    }
+    this.closed = true
+    this.rejectPending(error)
+    this.terminate()
+  }
+
+  /** Отклоняет ожидающие запросы, чтобы не оставлять висящих промисов. */
+  private rejectPending(error: Error): void {
+    for (const pending of this.pending.values()) {
+      pending.reject(error)
+    }
+    this.pending.clear()
+  }
+
+  /** Закрывает stdin и завершает группу процессов Codex. */
+  private terminate(): void {
+    if (this.child.exitCode !== null || this.child.signalCode !== null) {
+      return
+    }
+    this.child.stdin.end()
+    signalProcessGroup(this.child, 'SIGTERM')
+    const timer = setTimeout(() => {
+      if (this.child.exitCode === null && this.child.signalCode === null) {
+        signalProcessGroup(this.child, 'SIGKILL')
+      }
+    }, this.killTimeoutMs)
+
+    timer.unref()
   }
 }
 

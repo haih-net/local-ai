@@ -114,6 +114,7 @@ export const createCoreServer = async (
       (providerId) => agentProviderPool.managerFor(providerId),
       (providerId) => agentProviderPool.settingsFor(providerId),
       (providerId) => agentProviderPool.profileFor(providerId),
+      (providerId) => agentProviderPool.nameFor(providerId),
     ),
   )
 
@@ -175,6 +176,7 @@ export const createCoreServer = async (
     agentService,
     agentConfigService,
     agentProviderPool,
+    agentRegistry,
     providerModelService,
     desktopShortcutService,
   })

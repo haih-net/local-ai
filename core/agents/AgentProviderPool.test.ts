@@ -87,6 +87,19 @@ describe('AgentProviderPool', () => {
     await pool.close()
   })
 
+  it('возвращает имя агента и обновляет его после sync', async () => {
+    const { pool } = createPool()
+    pool.sync([agent('a1', 'Старое')], [globalConfig])
+
+    expect(pool.nameFor('a1')).toBe('Старое')
+    expect(pool.nameFor('missing')).toBeUndefined()
+
+    pool.sync([agent('a1', 'Новое')], [globalConfig])
+
+    expect(pool.nameFor('a1')).toBe('Новое')
+    await pool.close()
+  })
+
   it('удаляет провайдера только удалённого агента', async () => {
     const { registry, pool } = createPool()
     pool.sync(

@@ -31,6 +31,7 @@ export class AgentProviderPool {
   private readonly agentConfigs = new Map<string, string>()
   private readonly settings = new Map<string, AgentConfigDocument>()
   private readonly profiles = new Map<string, AgentConfigDocument>()
+  private readonly names = new Map<string, string>()
   private readonly providerDisposers = new Map<string, () => void>()
 
   /** Сохраняет реестр адаптеров и путь к Codex для будущих менеджеров. */
@@ -62,6 +63,7 @@ export class AgentProviderPool {
         this.agentConfigs.delete(agentId)
         this.settings.delete(agentId)
         this.profiles.delete(agentId)
+        this.names.delete(agentId)
         this.managers.delete(agentId)
         void manager.close()
       }
@@ -94,6 +96,7 @@ export class AgentProviderPool {
         agent.id,
         configurationDocuments.get(agent.configId) ?? {},
       )
+      this.names.set(agent.id, agent.name)
       this.providerDisposers.get(agent.id)?.()
       const dispose = this.registry.registerProvider({
         id: agent.id,
@@ -123,6 +126,11 @@ export class AgentProviderPool {
     return this.profiles.get(providerId)
   }
 
+  /** Возвращает актуальное имя агента по его идентификатору провайдера. */
+  nameFor(providerId: string): string | undefined {
+    return this.names.get(providerId)
+  }
+
   /** Снимает провайдеров и останавливает все дочерние процессы Codex. */
   async close(): Promise<void> {
     for (const dispose of this.providerDisposers.values()) {
@@ -134,6 +142,7 @@ export class AgentProviderPool {
     this.agentConfigs.clear()
     this.settings.clear()
     this.profiles.clear()
+    this.names.clear()
     await Promise.all(managers.map((manager) => manager.close()))
   }
 

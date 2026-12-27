@@ -75,6 +75,9 @@ input.on('line', (line) => {
         args: process.argv.slice(2),
         codexHome: process.env.CODEX_HOME,
         polzaApiKey: process.env.POLZA_API_KEY,
+        agentId: process.env.LOCAL_AI_AGENT_ID,
+        agentName: process.env.LOCAL_AI_AGENT_NAME,
+        clientInfo: message.params.clientInfo,
       }),
     )
     send({ id: message.id, result: {} })
@@ -94,6 +97,45 @@ input.on('line', (line) => {
     writeFileSync('turn.json', JSON.stringify(message.params))
     const prompt = message.params.input[0].text
     completeTurn(message.params.threadId, prompt, message.id)
+    return
+  }
+  if (message.method === 'thread/list') {
+    writeFileSync('thread-list.json', JSON.stringify(message.params))
+    if (message.params.cursor === undefined || message.params.cursor === null) {
+      send({
+        id: message.id,
+        result: {
+          data: [
+            {
+              id: 'thread-list-1',
+              name: 'Первый',
+              preview: 'привет',
+              createdAt: 1766800000,
+              updatedAt: 1766800100,
+              originator: 'local-ai-core:agent-list',
+            },
+          ],
+          nextCursor: 'page-2',
+        },
+      })
+    } else {
+      send({
+        id: message.id,
+        result: {
+          data: [
+            {
+              id: 'thread-list-2',
+              name: null,
+              preview: 'второй',
+              createdAt: 1766800200,
+              updatedAt: 1766800300,
+              originator: 'local-ai-core:agent-list',
+            },
+          ],
+          nextCursor: null,
+        },
+      })
+    }
     return
   }
   if (message.method === 'turn/interrupt') {
@@ -464,6 +506,142 @@ describe('CoreCodexManager', () => {
       await run.cancel()
       expect(await run.completion).toEqual({ status: 'cancelled' })
       await waitForProcessExit(childPid)
+      await manager.close()
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
+  })
+
+  it('передаёт agentId в clientInfo.name как local-ai-core:<agentId>', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary)
+      await manager.start()
+      const run = manager.startTurn(
+        { turnId: 'turn', prompt: 'OK', agentId: 'agent-123' },
+        () => undefined,
+      )
+
+      expect(await run.completion).toEqual({
+        status: 'succeeded',
+        result: 'Ответ Codex',
+      })
+      const processInfo = JSON.parse(
+        await readFile(join(fixture.directory, 'process.json'), 'utf8'),
+      ) as { readonly clientInfo?: Record<string, unknown> }
+
+      expect(processInfo.clientInfo).toEqual({
+        name: 'local-ai-core:agent-123',
+        title: 'Ядро Local AI',
+        version: '0.1.0',
+      })
+      await manager.close()
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
+  })
+
+  it('передаёт agentId и agentName в окружение процесса Codex', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary, {})
+      await manager.start()
+      const run = manager.startTurn(
+        {
+          turnId: 'turn',
+          prompt: 'OK',
+          agentId: 'agent-123',
+          agentName: 'Бэкенд-программист',
+        },
+        () => undefined,
+      )
+
+      expect(await run.completion).toEqual({
+        status: 'succeeded',
+        result: 'Ответ Codex',
+      })
+      const processInfo = JSON.parse(
+        await readFile(join(fixture.directory, 'process.json'), 'utf8'),
+      ) as {
+        readonly agentId?: string
+        readonly agentName?: string
+      }
+
+      expect(processInfo.agentId).toBe('agent-123')
+      expect(processInfo.agentName).toBe('Бэкенд-программист')
+      await manager.close()
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
+  })
+
+  it('не задаёт LOCAL_AI_AGENT_ID и LOCAL_AI_AGENT_NAME без agentId и agentName', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary, {})
+      await manager.start()
+      const run = manager.startTurn(
+        { turnId: 'turn', prompt: 'OK', agentId: '  ', agentName: '' },
+        () => undefined,
+      )
+
+      expect(await run.completion).toEqual({
+        status: 'succeeded',
+        result: 'Ответ Codex',
+      })
+      const processInfo = JSON.parse(
+        await readFile(join(fixture.directory, 'process.json'), 'utf8'),
+      ) as {
+        readonly agentId?: string
+        readonly agentName?: string
+      }
+
+      expect(processInfo.agentId).toBeUndefined()
+      expect(processInfo.agentName).toBeUndefined()
+      await manager.close()
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
+  })
+
+  it('использует local-ai-core без agentId и при недопустимом agentId', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary)
+      await manager.start()
+      const first = manager.startTurn(
+        { turnId: 'turn', prompt: 'OK' },
+        () => undefined,
+      )
+
+      expect(await first.completion).toEqual({
+        status: 'succeeded',
+        result: 'Ответ Codex',
+      })
+      const firstInfo = JSON.parse(
+        await readFile(join(fixture.directory, 'process.json'), 'utf8'),
+      ) as { readonly clientInfo?: Record<string, unknown> }
+
+      expect(firstInfo.clientInfo).toEqual({
+        name: 'local-ai-core',
+        title: 'Ядро Local AI',
+        version: '0.1.0',
+      })
+
+      const second = manager.startTurn(
+        { turnId: 'turn-2', prompt: 'OK', agentId: 'агент 1/2' },
+        () => undefined,
+      )
+
+      expect(await second.completion).toEqual({
+        status: 'succeeded',
+        result: 'Ответ Codex',
+      })
+      const secondInfo = JSON.parse(
+        await readFile(join(fixture.directory, 'process.json'), 'utf8'),
+      ) as { readonly clientInfo?: Record<string, unknown> }
+
+      expect(secondInfo.clientInfo).toMatchObject({ name: 'local-ai-core' })
       await manager.close()
     } finally {
       await rm(fixture.directory, { recursive: true, force: true })
@@ -1033,6 +1211,47 @@ describe('JsonLineDecoder', () => {
 
     expect(first).toEqual([])
     expect(second).toEqual(['{"text":"Привет"}', '{"ok":true}'])
+  })
+
+  it('читает треды через thread/list с пагинацией и useStateDbOnly', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary)
+
+      const threads = await manager.listThreads({ agentId: 'agent-list' })
+
+      expect(threads.map((thread) => thread.id)).toEqual([
+        'thread-list-1',
+        'thread-list-2',
+      ])
+      expect(threads[0]).toMatchObject({
+        title: 'Первый',
+        preview: 'привет',
+        originator: 'local-ai-core:agent-list',
+      })
+      const listParams = JSON.parse(
+        await readFile(join(fixture.directory, 'thread-list.json'), 'utf8'),
+      ) as Record<string, unknown>
+
+      expect(listParams).toMatchObject({
+        cursor: 'page-2',
+        archived: false,
+        useStateDbOnly: true,
+      })
+      const processInfo = JSON.parse(
+        await readFile(join(fixture.directory, 'process.json'), 'utf8'),
+      ) as {
+        readonly clientInfo?: Record<string, unknown>
+        readonly agentId?: string
+      }
+
+      expect(processInfo.clientInfo).toMatchObject({
+        name: 'local-ai-core:agent-list',
+      })
+      expect(processInfo.agentId).toBe('agent-list')
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
   })
 })
 

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import type { AgentTurnInput } from '../agents/contracts'
-import { CoreCodexAgentAdapter } from './CoreCodexAgentAdapter'
+import {
+  buildTurnRequest,
+  CoreCodexAgentAdapter,
+} from './CoreCodexAgentAdapter'
 import type {
   CoreCodexManager,
   CoreCodexTurnRequest,
@@ -66,6 +69,7 @@ describe('CoreCodexAgentAdapter', () => {
         turnId: 'turn',
         prompt: 'Привет',
         sessionId: 'thread-1',
+        agentId: 'agent-1',
         model: 'qwen3.5-9b',
         modelProvider: 'lmstudio',
         reasoningEffort: 'low',
@@ -115,6 +119,7 @@ describe('CoreCodexAgentAdapter', () => {
       turnId: 'turn',
       prompt: 'Привет',
       sessionId: 'thread-1',
+      agentId: 'agent-1',
       model: 'agent-model',
       modelProvider: 'polza',
       reasoningEffort: 'high',
@@ -140,6 +145,7 @@ describe('CoreCodexAgentAdapter', () => {
       turnId: 'turn',
       prompt: 'Привет',
       sessionId: 'thread-1',
+      agentId: 'agent-2',
       contextWindow: { kind: 'builtin' },
     })
   })
@@ -157,6 +163,7 @@ describe('CoreCodexAgentAdapter', () => {
       turnId: 'turn',
       prompt: 'Привет',
       sessionId: 'thread-1',
+      agentId: 'agent-1',
       threadConfig: { approval_policy: 'on-failure' },
       contextWindow: { kind: 'builtin' },
     })
@@ -176,6 +183,7 @@ describe('CoreCodexAgentAdapter', () => {
         turnId: 'turn',
         prompt: 'Привет',
         sessionId: 'thread-1',
+        agentId: 'agent-1',
         contextWindow: { kind: 'builtin' },
       },
     ])
@@ -250,5 +258,46 @@ describe('CoreCodexAgentAdapter', () => {
       envKey: 'POLZA_API_KEY',
       model: 'deepseek/deepseek-v4.1-flash-1214',
     })
+  })
+
+  it('кладёт providerId агента в agentId запроса', () => {
+    const request = buildTurnRequest(input, {})
+    expect(request.agentId).toBe('agent-1')
+  })
+
+  it('не передаёт agentId при пустом providerId', () => {
+    const request = buildTurnRequest({ ...input, providerId: '' }, {})
+    expect(request).not.toHaveProperty('agentId')
+  })
+
+  it('передаёт имя агента из резолвера в agentName запроса', async () => {
+    const { manager, requests } = createRecordingManager()
+    const adapter = new CoreCodexAgentAdapter(
+      () => manager,
+      undefined,
+      undefined,
+      (providerId) => (providerId === 'agent-1' ? 'Бэкенд-программист' : '   '),
+    )
+
+    await adapter.execute(input, { emit: () => undefined })
+    await adapter.execute(
+      { ...input, providerId: 'agent-2' },
+      { emit: () => undefined },
+    )
+
+    expect(requests[0]).toMatchObject({
+      agentId: 'agent-1',
+      agentName: 'Бэкенд-программист',
+    })
+    expect(requests[1]).not.toHaveProperty('agentName')
+  })
+
+  it('не передаёт пустое имя агента', () => {
+    expect(buildTurnRequest(input, {}, undefined, '  ')).not.toHaveProperty(
+      'agentName',
+    )
+    expect(buildTurnRequest(input, {}, undefined, 'ИИ-Агент').agentName).toBe(
+      'ИИ-Агент',
+    )
   })
 })

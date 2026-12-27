@@ -5,6 +5,7 @@ import type { AgentTaskRuntime } from '../agents/AgentTaskRuntime'
 import type { AgentActivityBus } from '../agents/AgentActivityBus'
 import type { AgentMessageRuntime } from '../agents/AgentMessageRuntime'
 import type { AgentProviderPool } from '../agents/AgentProviderPool'
+import type { AgentRegistry } from '../agents/AgentRegistry'
 import type {
   AgentConfigService,
   AgentConfigState,
@@ -12,6 +13,10 @@ import type {
 } from '../agents/AgentConfigService'
 import type { AgentService } from '../agents/AgentService'
 import type { Agent } from '../agents/AgentService'
+import {
+  selectAgentDialogs,
+  type CoreCodexThreadSummary,
+} from '../codex/codexThreads'
 import type {
   AgentProviderModel,
   AgentProviderModelCatalog,
@@ -47,6 +52,7 @@ import type {
   ServerPluginState,
 } from '../contracts/server'
 import type { PluginSupervisor } from './PluginSupervisor'
+import { resolveAgentAddress } from './agentAddress'
 
 interface AgentTaskChange {
   readonly sequence: number
@@ -68,6 +74,7 @@ export interface CoreSchemaOptions {
   readonly agentService?: AgentService
   readonly agentConfigService?: AgentConfigService
   readonly agentProviderPool?: AgentProviderPool
+  readonly agentRegistry?: AgentRegistry
   readonly providerModelService?: ProviderModelService
   readonly desktopShortcutService?: DesktopShortcutService
 }
@@ -213,6 +220,7 @@ export const createCoreSchema = ({
   agentService,
   agentConfigService,
   agentProviderPool,
+  agentRegistry,
   providerModelService,
   desktopShortcutService,
 }: CoreSchemaOptions) => {
@@ -341,6 +349,9 @@ export const createCoreSchema = ({
     builder.objectRef<AgentCapabilities>('AgentCapabilities')
 
   const agentRef = builder.objectRef<AgentSchemaView>('Agent')
+  const agentDialogRef =
+    builder.objectRef<CoreCodexThreadSummary>('AgentDialog')
+
   const agentConfigurationRef =
     builder.objectRef<AgentConfigurationView>('AgentConfiguration')
 
@@ -689,6 +700,19 @@ export const createCoreSchema = ({
     }),
   })
 
+  agentDialogRef.implement({
+    fields: (field) => ({
+      createdAt: field.string({ resolve: (dialog) => dialog.createdAt }),
+      id: field.string({ resolve: (dialog) => dialog.id }),
+      preview: field.string({ resolve: (dialog) => dialog.preview }),
+      title: field.string({
+        nullable: true,
+        resolve: (dialog) => dialog.title,
+      }),
+      updatedAt: field.string({ resolve: (dialog) => dialog.updatedAt }),
+    }),
+  })
+
   desktopShortcutRef.implement({
     fields: (field) => ({
       createdAt: field.string({ resolve: (shortcut) => shortcut.createdAt }),
@@ -854,6 +878,47 @@ export const createCoreSchema = ({
             )
           }),
       }),
+      agentDialogs: field.field({
+        type: [agentDialogRef],
+        args: {
+          agentId: field.arg({ type: 'String', required: true }),
+          limit: field.arg({ type: 'Int' }),
+        },
+        resolve: (_parent, args) =>
+          executeAgentCommand(async () => {
+            const service = requireAgentService(agentService)
+            const agent = await service.get(args.agentId)
+            if (agent === undefined) {
+              throw new GraphQLError(`Агент ${args.agentId} не найден`, {
+                extensions: { code: 'not_found' },
+              })
+            }
+            const manager = requireAgentProviderPool(
+              agentProviderPool,
+            ).managerFor(agent.id)
+
+            if (manager === undefined) {
+              throw new GraphQLError(
+                `Не удалось получить диалоги агента: провайдер Codex для агента ${agent.id} не настроен`,
+                { extensions: { code: 'adapter_error' } },
+              )
+            }
+            let threads: readonly CoreCodexThreadSummary[]
+            try {
+              threads = await manager.listThreads({ agentId: agent.id })
+            } catch (error) {
+              throw new GraphQLError(
+                `Не удалось получить диалоги агента: ${error instanceof Error ? error.message : String(error)}`,
+                { extensions: { code: 'adapter_error' } },
+              )
+            }
+            return selectAgentDialogs(
+              threads,
+              agent.id,
+              normalizeAgentDialogsLimit(args.limit),
+            )
+          }),
+      }),
       agentTask: field.field({
         type: agentTaskRef,
         nullable: true,
@@ -955,14 +1020,20 @@ export const createCoreSchema = ({
           config: field.arg({ type: 'JSON' }),
           conversationId: field.arg({ type: 'String' }),
           message: field.arg({ type: 'String', required: true }),
-          providerId: field.arg({ type: 'String', required: true }),
+          providerId: field.arg({ type: 'String' }),
           sessionId: field.arg({ type: 'String' }),
         },
         resolve: (_parent, args) =>
           executeAgentMessage(async () => {
             const runtime = requireAgentMessageRuntime(agentMessageRuntime)
+            const providerId = await resolveMutationProviderId(
+              agentService,
+              agentRegistry,
+              args.providerId,
+            )
+
             const result = await runtime.send({
-              providerId: args.providerId,
+              providerId,
               message: args.message,
               config: parseAgentConfig(args.config),
               ...(args.clientRequestId === undefined ||
@@ -1017,17 +1088,23 @@ export const createCoreSchema = ({
           clientRequestId: field.arg({ type: 'String', required: true }),
           config: field.arg({ type: 'JSON' }),
           prompt: field.arg({ type: 'String', required: true }),
-          providerId: field.arg({ type: 'String', required: true }),
+          providerId: field.arg({ type: 'String' }),
           title: field.arg({ type: 'String' }),
         },
         resolve: (_parent, args) =>
           executeAgentCommand(async () => {
             const runtime = requireAgentRuntime(agentRuntime)
+            const providerId = await resolveMutationProviderId(
+              agentService,
+              agentRegistry,
+              args.providerId,
+            )
+
             const task = await runtime.createTask({
               clientRequestId: args.clientRequestId,
               config: parseAgentConfig(args.config),
               prompt: args.prompt,
-              providerId: args.providerId,
+              providerId,
               ...(args.title === undefined || args.title === null
                 ? {}
                 : { title: args.title }),
@@ -1389,6 +1466,23 @@ async function syncAgentProviders(
   )
 }
 
+/** Резолвит адресата мутации агента: основной агент, агент из БД или внешний провайдер. */
+function resolveMutationProviderId(
+  service: AgentService | undefined,
+  registry: AgentRegistry | undefined,
+  requestedProviderId: string | null | undefined,
+): Promise<string> {
+  const agents = requireAgentService(service)
+  return resolveAgentAddress(
+    {
+      list: () => agents.list(),
+      get: (id) => agents.get(id),
+      hasRegisteredProvider: (id) => registry?.getProvider(id) !== undefined,
+    },
+    requestedProviderId,
+  )
+}
+
 /** Не даёт управлять агентами, если сервис агентов не подключён к схеме. */
 function requireAgentService(service: AgentService | undefined): AgentService {
   if (service === undefined) {
@@ -1405,6 +1499,24 @@ function requireAgentConfigService(
     throw new GraphQLError('Сервис конфигураций агентов не подключён')
   }
   return service
+}
+
+/** Не даёт читать диалоги агента, если пул провайдеров не подключён к схеме. */
+function requireAgentProviderPool(
+  pool: AgentProviderPool | undefined,
+): AgentProviderPool {
+  if (pool === undefined) {
+    throw new GraphQLError('Пул провайдеров агентов не подключён')
+  }
+  return pool
+}
+
+/** Ограничивает размер списка диалогов: по умолчанию 50, максимум 200. */
+function normalizeAgentDialogsLimit(raw: number | null | undefined): number {
+  if (raw === undefined || raw === null) {
+    return 50
+  }
+  return Math.min(Math.max(Math.trunc(raw), 1), 200)
 }
 
 /** Не даёт запрашивать модели, если каталог провайдеров не подключён к схеме. */
@@ -1452,6 +1564,9 @@ async function executeAgentCommand<T>(command: () => Promise<T>): Promise<T> {
   try {
     return await command()
   } catch (error) {
+    if (error instanceof GraphQLError) {
+      throw error
+    }
     if (error instanceof Error && 'code' in error) {
       const code = typeof error.code === 'string' ? error.code : 'agent_error'
       throw new GraphQLError(error.message, {

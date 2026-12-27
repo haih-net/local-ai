@@ -39,6 +39,11 @@ export type CoreCodexAgentSettingsResolver = (
   providerId: string,
 ) => AgentConfigDocument | undefined
 
+/** Возвращает актуальное имя конкретного агента. */
+export type CoreCodexAgentNameResolver = (
+  providerId: string,
+) => string | undefined
+
 const APPROVAL_POLICIES: readonly CoreCodexApprovalPolicy[] = [
   'untrusted',
   'on-request',
@@ -72,11 +77,12 @@ export class CoreCodexAgentAdapter implements AgentAdapter {
   readonly id = 'core-codex'
   readonly capabilities: AgentCapabilities = coreCodexCapabilities
 
-  /** Получает менеджер, личные настройки и config.toml конфигурации агента. */
+  /** Получает менеджер, личные настройки, config.toml и имя агента. */
   constructor(
     private readonly resolveManager: CoreCodexManagerResolver,
     private readonly resolveAgentSettings?: CoreCodexAgentSettingsResolver,
     private readonly resolveAgentProfile?: CoreCodexAgentSettingsResolver,
+    private readonly resolveAgentName?: CoreCodexAgentNameResolver,
   ) {}
 
   /** Запускает процесс Codex и передаёт его потоковые события только через runtime. */
@@ -91,8 +97,9 @@ export class CoreCodexAgentAdapter implements AgentAdapter {
 
     const settings = this.resolveAgentSettings?.(input.providerId) ?? {}
     const profile = this.resolveAgentProfile?.(input.providerId)
+    const agentName = this.resolveAgentName?.(input.providerId)
     const run = manager.startTurn(
-      buildTurnRequest(input, settings, profile),
+      buildTurnRequest(input, settings, profile, agentName),
       (event: AgentAdapterEvent) => context.emit(event),
     )
 
@@ -111,6 +118,7 @@ export function buildTurnRequest(
   input: AgentTurnInput,
   agentSettings: AgentConfigDocument,
   profileSettings?: AgentConfigDocument,
+  agentName?: string,
 ): CoreCodexTurnRequest {
   const overrides: Record<string, AgentConfigValue> = structuredClone(
     agentSettings,
@@ -125,6 +133,16 @@ export function buildTurnRequest(
 
   if (input.sessionId !== undefined) {
     request.sessionId = input.sessionId
+  }
+
+  const agentId = nonEmptyString(input.providerId)
+  if (agentId !== undefined) {
+    request.agentId = agentId
+  }
+
+  const name = nonEmptyString(agentName)
+  if (name !== undefined) {
+    request.agentName = name
   }
 
   const model = nonEmptyString(overrides.model)

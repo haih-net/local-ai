@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { fetchAgentDialog } from '../../api/agents'
 import {
   AgentStreamRequestError,
   cancelAgentMessage,
@@ -14,10 +15,19 @@ import type {
 import { readJsonString } from '../../api/payload'
 import { readTokenUsagePayload } from '../../usage'
 import type { AgentContextView } from '../../usage'
-import { applyStreamEventToTurn, createMainAgentTurn } from '../chatModel'
-import type { AgentChatController, MainAgentTurn } from '../interfaces'
+import {
+  applyStreamEventToTurn,
+  createHistoryTurns,
+  createMainAgentTurn,
+} from '../chatModel'
+import type {
+  AgentChatController,
+  MainAgentHistoryState,
+  MainAgentTurn,
+} from '../interfaces'
 import {
   clearStoredActiveInvocation,
+  clearStoredSessionId,
   getStoredActiveInvocation,
   getStoredSessionId,
   storeActiveInvocation,
@@ -31,9 +41,10 @@ interface ActiveStream {
   readonly controller: AbortController
 }
 
-/** Ведёт реплики окна и восстанавливает наблюдение за вызовом после перезагрузки. */
+/** Ведёт реплики окна, историю выбранного диалога и восстанавливает активный вызов. */
 export const useAgentChat = (
   agentId: string | undefined,
+  dialogId?: string,
 ): AgentChatController => {
   const [turns, setTurns] = useState<readonly MainAgentTurn[]>([])
   const [isStreaming, setIsStreaming] = useState(false)
@@ -41,11 +52,29 @@ export const useAgentChat = (
     undefined,
   )
 
+  const [history, setHistory] = useState<MainAgentHistoryState>({
+    status: 'ready',
+  })
+
+  const [historyReloadToken, setHistoryReloadToken] = useState(0)
+
   const conversationIdRef = useRef<string>(createClientId())
   const sessionIdRef = useRef<string | undefined>(undefined)
   const activeStreamRef = useRef<ActiveStream | undefined>(undefined)
   const isStreamingRef = useRef(false)
   const mountedRef = useRef(true)
+  const historyRequestRef = useRef(0)
+  const historyStatusRef = useRef<MainAgentHistoryState['status']>('ready')
+  const previousTargetRef = useRef<{
+    readonly agentId?: string
+    readonly dialogId?: string
+  }>({})
+
+  /** Обновляет состояние истории и его синхронное зеркало для отправки сообщений. */
+  const updateHistory = useCallback((next: MainAgentHistoryState): void => {
+    historyStatusRef.current = next.status
+    setHistory(next)
+  }, [])
 
   /** Обновляет только указанный ход, не затрагивая остальные реплики окна. */
   const updateTurn = useCallback(
@@ -209,17 +238,93 @@ export const useAgentChat = (
     }
   }, [agentId])
 
-  /** Восстанавливает наблюдение за активным вызовом выбранного агента. */
+  /** Загружает историю открытого диалога или продолжает активный тред агента. */
   useEffect(() => {
-    setTurns([])
-    setContext(undefined)
-    conversationIdRef.current = createClientId()
-    sessionIdRef.current =
-      agentId === undefined ? undefined : getStoredSessionId(agentId)
+    historyRequestRef.current += 1
+    const requestId = historyRequestRef.current
+
+    const previous = previousTargetRef.current
+    previousTargetRef.current = { agentId, dialogId }
+
+    /** Сбрасывает окно к пустому диалогу и прерывает локальное чтение потока. */
+    const resetChat = (): void => {
+      activeStreamRef.current?.controller.abort()
+      activeStreamRef.current = undefined
+      isStreamingRef.current = false
+      setIsStreaming(false)
+      setTurns([])
+      setContext(undefined)
+      conversationIdRef.current = createClientId()
+    }
 
     if (agentId === undefined) {
+      resetChat()
+      sessionIdRef.current = undefined
+      updateHistory({ status: 'ready' })
       return
     }
+
+    const normalizedDialogId = dialogId?.trim()
+    const hasDialogParam =
+      normalizedDialogId !== undefined && normalizedDialogId.length > 0
+
+    if (hasDialogParam) {
+      resetChat()
+      sessionIdRef.current = normalizedDialogId
+      storeSessionId(agentId, normalizedDialogId)
+      updateHistory({ status: 'loading' })
+
+      void fetchAgentDialog(agentId, normalizedDialogId)
+        .then((dialog) => {
+          if (historyRequestRef.current !== requestId || !mountedRef.current) {
+            return
+          }
+          setTurns(createHistoryTurns(dialog.messages))
+          updateHistory({ status: 'ready' })
+        })
+        .catch((reason: unknown) => {
+          if (historyRequestRef.current !== requestId || !mountedRef.current) {
+            return
+          }
+          updateHistory({
+            status: 'error',
+            message:
+              reason instanceof Error
+                ? reason.message
+                : 'Не удалось загрузить историю диалога',
+          })
+        })
+      return
+    }
+
+    const hadOpenDialog =
+      previous.agentId === agentId &&
+      previous.dialogId !== undefined &&
+      previous.dialogId.trim().length > 0
+
+    if (hadOpenDialog) {
+      if (getStoredSessionId(agentId) === undefined) {
+        resetChat()
+        sessionIdRef.current = undefined
+        updateHistory({ status: 'ready' })
+      }
+      return
+    }
+
+    const explicitNewDialog =
+      normalizedDialogId !== undefined && normalizedDialogId.length === 0
+
+    resetChat()
+
+    if (explicitNewDialog) {
+      clearStoredSessionId(agentId)
+      sessionIdRef.current = undefined
+      updateHistory({ status: 'ready' })
+      return
+    }
+
+    sessionIdRef.current = getStoredSessionId(agentId)
+    updateHistory({ status: 'ready' })
 
     const stored = getStoredActiveInvocation(agentId)
 
@@ -228,11 +333,7 @@ export const useAgentChat = (
       if (stored.sessionId !== undefined) {
         sessionIdRef.current = stored.sessionId
       }
-      setTurns((current) =>
-        current.some((turn) => turn.id === stored.turnId)
-          ? current
-          : [...current, createMainAgentTurn(stored.turnId, stored.prompt)],
-      )
+      setTurns([createMainAgentTurn(stored.turnId, stored.prompt)])
       followInvocation({
         agentId,
         invocationId: stored.turnId,
@@ -240,7 +341,12 @@ export const useAgentChat = (
         afterSequence: 0,
       })
     }
-  }, [followInvocation, agentId])
+  }, [agentId, dialogId, followInvocation, historyReloadToken, updateHistory])
+
+  /** Повторяет загрузку истории открытого диалога. */
+  const retryHistory = useCallback((): void => {
+    setHistoryReloadToken((current) => current + 1)
+  }, [])
 
   /** Просит сервер отменить активный вызов отдельной командой. */
   const stop = useCallback((): void => {
@@ -305,7 +411,8 @@ export const useAgentChat = (
       if (
         message.length === 0 ||
         agentId === undefined ||
-        isStreamingRef.current
+        isStreamingRef.current ||
+        historyStatusRef.current !== 'ready'
       ) {
         return
       }
@@ -343,5 +450,5 @@ export const useAgentChat = (
     [followInvocation, agentId],
   )
 
-  return { turns, isStreaming, context, send, stop }
+  return { history, isStreaming, context, retryHistory, send, stop, turns }
 }

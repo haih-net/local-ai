@@ -4,8 +4,12 @@ import { describe, expect, it } from 'vitest'
 
 import {
   codexAgentOriginator,
+  isAgentDialogThread,
   mapCoreCodexThreadList,
+  mapCoreCodexThreadRead,
   selectAgentDialogs,
+  selectCoreCodexThreadMessages,
+  type CoreCodexThreadMessage,
   type CoreCodexThreadSummary,
 } from './codexThreads'
 
@@ -147,5 +151,224 @@ describe('selectAgentDialogs', () => {
     )
 
     expect(dialogs.map((dialog) => dialog.id)).toEqual(['b'])
+  })
+})
+
+/** Собирает сообщение переписки для проверок отбора и лимита. */
+function message(
+  role: CoreCodexThreadMessage['role'],
+  text: string,
+  createdAt: string,
+): CoreCodexThreadMessage {
+  return { role, text, createdAt }
+}
+
+describe('mapCoreCodexThreadRead', () => {
+  it('переводит ходы thread/read в сообщения user и assistant без инструментов', () => {
+    const details = mapCoreCodexThreadRead({
+      thread: {
+        id: 'thread-1',
+        name: 'Диалог агента',
+        preview: 'Привет',
+        createdAt: 1_766_800_000,
+        updatedAt: 1_766_800_500,
+        originator: 'local-ai-core:agent-1',
+        parentThreadId: null,
+        turns: [
+          {
+            id: 'turn-1',
+            startedAt: 1_766_800_100,
+            completedAt: 1_766_800_200,
+            items: [
+              {
+                id: 'u1',
+                type: 'userMessage',
+                content: [
+                  { type: 'text', text: 'Привет' },
+                  { type: 'image', url: 'https://example.test/image.png' },
+                  { type: 'text', text: 'Вторая строка' },
+                ],
+                startedAtMs: 1_766_800_100_000,
+              },
+              { id: 'r1', type: 'reasoning', summary: ['думаю'] },
+              {
+                id: 'c1',
+                type: 'commandExecution',
+                command: 'ls',
+                aggregatedOutput: 'file',
+              },
+              {
+                id: 'a1',
+                type: 'agentMessage',
+                text: 'Ответ',
+                startedAtMs: 1_766_800_200_000,
+              },
+            ],
+          },
+          {
+            id: 'turn-2',
+            startedAt: 1_766_800_300,
+            items: [
+              {
+                id: 'u2',
+                type: 'userMessage',
+                content: [{ type: 'text', text: 'Ещё вопрос' }],
+              },
+              { id: 'a2', type: 'agentMessage', text: 'Ещё ответ' },
+            ],
+          },
+        ],
+      },
+    })
+
+    expect(details.thread).toMatchObject({
+      id: 'thread-1',
+      title: 'Диалог агента',
+      originator: 'local-ai-core:agent-1',
+    })
+    expect(details.messages).toEqual([
+      {
+        role: 'user',
+        text: 'Привет\nВторая строка',
+        createdAt: new Date(1_766_800_100_000).toISOString(),
+      },
+      {
+        role: 'assistant',
+        text: 'Ответ',
+        createdAt: new Date(1_766_800_200_000).toISOString(),
+      },
+      {
+        role: 'user',
+        text: 'Ещё вопрос',
+        createdAt: new Date(1_766_800_300_000).toISOString(),
+      },
+      {
+        role: 'assistant',
+        text: 'Ещё ответ',
+        createdAt: new Date(1_766_800_300_000).toISOString(),
+      },
+    ])
+  })
+
+  it('сортирует сообщения по времени по возрастанию и пропускает пустые', () => {
+    const details = mapCoreCodexThreadRead({
+      thread: {
+        id: 'thread-1',
+        preview: '',
+        createdAt: 1_766_800_000,
+        updatedAt: 1_766_800_500,
+        turns: [
+          {
+            id: 'turn-1',
+            startedAt: 1_766_800_300,
+            items: [
+              {
+                id: 'a1',
+                type: 'agentMessage',
+                text: 'Поздний ответ',
+                startedAtMs: 1_766_800_300_000,
+              },
+            ],
+          },
+          {
+            id: 'turn-2',
+            startedAt: 1_766_800_100,
+            items: [
+              { id: 'u1', type: 'userMessage', content: [] },
+              {
+                id: 'u2',
+                type: 'userMessage',
+                content: [{ type: 'text', text: 'Ранний вопрос' }],
+                startedAtMs: 1_766_800_100_000,
+              },
+              { id: 'a2', type: 'agentMessage', text: '   ' },
+            ],
+          },
+        ],
+      },
+    })
+
+    expect(details.messages).toEqual([
+      {
+        role: 'user',
+        text: 'Ранний вопрос',
+        createdAt: new Date(1_766_800_100_000).toISOString(),
+      },
+      {
+        role: 'assistant',
+        text: 'Поздний ответ',
+        createdAt: new Date(1_766_800_300_000).toISOString(),
+      },
+    ])
+  })
+
+  it('возвращает пустую переписку, когда ходы не запрошены', () => {
+    const details = mapCoreCodexThreadRead({
+      thread: {
+        id: 'thread-1',
+        preview: '',
+        createdAt: 1_766_800_000,
+        updatedAt: 1_766_800_100,
+        turns: [],
+      },
+    })
+
+    expect(details.messages).toEqual([])
+  })
+
+  it('отклоняет ответ без объекта thread', () => {
+    expect(() => mapCoreCodexThreadRead({})).toThrow('thread/read')
+  })
+})
+
+describe('selectCoreCodexThreadMessages', () => {
+  it('оставляет последние сообщения, сохраняя порядок по возрастанию', () => {
+    const messages = [
+      message('user', 'первый', '2026-12-26T10:00:00.000Z'),
+      message('assistant', 'второй', '2026-12-26T10:00:01.000Z'),
+      message('user', 'третий', '2026-12-26T10:00:02.000Z'),
+    ]
+
+    expect(selectCoreCodexThreadMessages(messages, 2)).toEqual([
+      messages[1],
+      messages[2],
+    ])
+  })
+
+  it('возвращает все сообщения без лимита и пустой список при нулевом лимите', () => {
+    const messages = [
+      message('user', 'первый', '2026-12-26T10:00:00.000Z'),
+      message('assistant', 'второй', '2026-12-26T10:00:01.000Z'),
+    ]
+
+    expect(selectCoreCodexThreadMessages(messages)).toEqual(messages)
+    expect(selectCoreCodexThreadMessages(messages, 0)).toEqual([])
+  })
+})
+
+describe('isAgentDialogThread', () => {
+  it('считает своим только тред агента без субагентского ответвления', () => {
+    expect(
+      isAgentDialogThread(
+        thread({ id: 'own', originator: 'local-ai-core:agent-1' }),
+        'agent-1',
+      ),
+    ).toBe(true)
+    expect(
+      isAgentDialogThread(
+        thread({ id: 'other', originator: 'local-ai-core:agent-2' }),
+        'agent-1',
+      ),
+    ).toBe(false)
+    expect(
+      isAgentDialogThread(
+        thread({
+          id: 'sub',
+          originator: 'local-ai-core:agent-1',
+          parentThreadId: 'own',
+        }),
+        'agent-1',
+      ),
+    ).toBe(false)
   })
 })

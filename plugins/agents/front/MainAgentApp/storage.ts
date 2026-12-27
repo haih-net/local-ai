@@ -65,6 +65,15 @@ export const storeSessionId = (agentId: string, sessionId: string): void => {
   }
 }
 
+/** Забывает сохранённый активный тред агента, чтобы начать новый диалог. */
+export const clearStoredSessionId = (agentId: string): void => {
+  try {
+    window.localStorage.removeItem(sessionStorageKey(agentId))
+  } catch {
+    // Хранилище недоступно: новый тред начнётся только в пределах страницы.
+  }
+}
+
 /** Проверяет строковое поле сохранённого активного вызова. */
 const readRequiredString = (
   record: Record<string, unknown>,

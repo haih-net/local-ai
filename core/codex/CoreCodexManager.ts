@@ -10,7 +10,11 @@ import type {
 } from '../agents/contracts'
 import {
   codexAgentOriginator,
+  isAgentDialogThread,
   mapCoreCodexThreadList,
+  mapCoreCodexThreadRead,
+  selectCoreCodexThreadMessages,
+  type CoreCodexThreadDetails,
   type CoreCodexThreadSummary,
 } from './codexThreads'
 
@@ -86,6 +90,27 @@ export interface CoreCodexListThreadsOptions {
   readonly maxPages?: number
   /** Таймаут одного JSON-RPC-запроса к Codex, мс. */
   readonly timeoutMs?: number
+}
+
+/** Ограничения чтения треда Codex для истории диалога агента. */
+export interface CoreCodexReadThreadOptions {
+  /** id агента Local AI: попадает в `clientInfo.name`, `LOCAL_AI_AGENT_ID` и проверку принадлежности треда. */
+  readonly agentId: string
+  /** id треда Codex из списка диалогов. */
+  readonly threadId: string
+  /** Сколько последних сообщений вернуть; без значения возвращаются все. */
+  readonly limit?: number
+  /** Таймаут JSON-RPC-запроса к Codex, мс. */
+  readonly timeoutMs?: number
+}
+
+/** Ошибка чтения чужого или несуществующего треда Codex. */
+export class CoreCodexThreadNotFoundError extends Error {
+  /** Запоминает id треда, который не найден у агента. */
+  constructor(readonly threadId: string) {
+    super(`Тред Codex ${threadId} не найден`)
+    this.name = 'CoreCodexThreadNotFoundError'
+  }
 }
 
 /** Ограничения и пути, которые менеджер использует для дочерних процессов. */
@@ -344,38 +369,11 @@ export class CoreCodexManager {
     }
     const pageSize = options.pageSize ?? 100
     const maxPages = options.maxPages ?? 50
-    const timeoutMs = options.timeoutMs ?? 20_000
-    let child: ChildProcessWithoutNullStreams
-    try {
-      child = spawn(this.binary, ['app-server', '--listen', 'stdio://'], {
-        cwd: this.workingDirectory,
-        env: this.buildProcessEnvironment(options.agentId),
-        stdio: ['pipe', 'pipe', 'pipe'],
-        detached: process.platform !== 'win32',
-      })
-    } catch (error) {
-      throw new Error(
-        `Не удалось запустить Codex: ${error instanceof Error ? error.message : String(error)}`,
-      )
-    }
-
-    const session = new CodexReadSession(
-      child,
-      this.maxLineBytes,
-      this.killTimeoutMs,
-      timeoutMs,
-    )
+    const session = this.openReadSession(options.agentId, options.timeoutMs)
 
     try {
       const threads: CoreCodexThreadSummary[] = []
-      await session.request('initialize', {
-        clientInfo: {
-          name: codexAgentOriginator(options.agentId),
-          title: 'Ядро Local AI',
-          version: '0.1.0',
-        },
-        capabilities: null,
-      })
+      await session.request('initialize', initializeParams(options.agentId))
       let cursor: string | null = null
       for (let page = 0; page < maxPages; page += 1) {
         const result = await session.request('thread/list', {
@@ -400,20 +398,83 @@ export class CoreCodexManager {
     }
   }
 
+  /**
+   * Читает один тред Codex отдельным короткоживущим app-server
+   * (`initialize` → `thread/read` с ходами) и отдаёт его метаданные и сообщения.
+   * Чужой, субагентский или несуществующий тред завершается
+   * `CoreCodexThreadNotFoundError`.
+   */
+  async readThread(
+    options: CoreCodexReadThreadOptions,
+  ): Promise<CoreCodexThreadDetails> {
+    if (this.closing) {
+      throw new Error('Core-Codex уже остановлен')
+    }
+    const session = this.openReadSession(options.agentId, options.timeoutMs)
+
+    try {
+      await session.request('initialize', initializeParams(options.agentId))
+      let result: unknown
+      try {
+        result = await session.request('thread/read', {
+          threadId: options.threadId,
+          includeTurns: true,
+        })
+      } catch (error) {
+        if (isUnknownThreadError(error)) {
+          throw new CoreCodexThreadNotFoundError(options.threadId)
+        }
+        throw error
+      }
+      const details = mapCoreCodexThreadRead(result)
+      if (!isAgentDialogThread(details.thread, options.agentId)) {
+        throw new CoreCodexThreadNotFoundError(options.threadId)
+      }
+      return {
+        thread: details.thread,
+        messages: selectCoreCodexThreadMessages(
+          details.messages,
+          options.limit,
+        ),
+      }
+    } finally {
+      await session.close()
+    }
+  }
+
+  /** Запускает короткоживущий app-server на один проход чтения данных без хода. */
+  private openReadSession(
+    agentId: string | undefined,
+    timeoutMs = 20_000,
+  ): CodexReadSession {
+    let child: ChildProcessWithoutNullStreams
+    try {
+      child = spawn(this.binary, ['app-server', '--listen', 'stdio://'], {
+        cwd: this.workingDirectory,
+        env: this.buildProcessEnvironment(agentId),
+        stdio: ['pipe', 'pipe', 'pipe'],
+        detached: process.platform !== 'win32',
+      })
+    } catch (error) {
+      throw new Error(
+        `Не удалось запустить Codex: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    return new CodexReadSession(
+      child,
+      this.maxLineBytes,
+      this.killTimeoutMs,
+      timeoutMs,
+    )
+  }
+
   /** Выполняет initialize, открывает или продолжает тред и запускает один ход. */
   private async runTurn(
     run: ActiveCodexRun,
     request: CoreCodexTurnRequest,
     emit: (event: AgentAdapterEvent) => void,
   ): Promise<void> {
-    await this.request(run, 'initialize', {
-      clientInfo: {
-        name: codexAgentOriginator(request.agentId),
-        title: 'Ядро Local AI',
-        version: '0.1.0',
-      },
-      capabilities: null,
-    })
+    await this.request(run, 'initialize', initializeParams(request.agentId))
     this.notify(run, 'initialized')
 
     const threadId = await this.resolveThread(run, request)
@@ -1288,7 +1349,7 @@ class CodexReadSession {
     }
     this.pending.delete(id)
     if (parsed.error !== undefined) {
-      pending.reject(new Error(rpcErrorMessage(parsed.error)))
+      pending.reject(new CodexRpcError(parsed.error))
     } else {
       pending.resolve(parsed.result)
     }
@@ -1466,6 +1527,45 @@ function rpcErrorMessage(value: unknown): string {
     return stringField(value, 'message') ?? JSON.stringify(value)
   }
   return String(value)
+}
+
+/** Ошибка JSON-RPC, которую Codex вернул в ответ на запрос. */
+class CodexRpcError extends Error {
+  readonly code: number | undefined
+
+  /** Сохраняет код и сообщение ошибки Codex для классификации сбоев. */
+  constructor(error: unknown) {
+    super(rpcErrorMessage(error))
+    this.name = 'CodexRpcError'
+    this.code =
+      isRecord(error) && typeof error.code === 'number' ? error.code : undefined
+  }
+}
+
+/** Проверяет, что ошибка Codex означает отсутствие треда или некорректный его id. */
+function isUnknownThreadError(error: unknown): boolean {
+  if (!(error instanceof CodexRpcError)) {
+    return false
+  }
+  const message = error.message.toLowerCase()
+  return (
+    message.includes('thread not loaded') ||
+    message.includes('invalid thread id')
+  )
+}
+
+/** Формирует параметры JSON-RPC `initialize` с clientInfo ядра Local AI. */
+function initializeParams(
+  agentId: string | undefined,
+): Readonly<Record<string, unknown>> {
+  return {
+    clientInfo: {
+      name: codexAgentOriginator(agentId),
+      title: 'Ядро Local AI',
+      version: '0.1.0',
+    },
+    capabilities: null,
+  }
 }
 
 /** Проверяет, что Codex сообщил об отсутствии сохранённого rollout-файла. */

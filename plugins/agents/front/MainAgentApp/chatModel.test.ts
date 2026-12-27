@@ -1,5 +1,9 @@
-import type { AgentActivityEvent } from '../api/contracts'
-import { applyStreamEventToTurn, createMainAgentTurn } from './chatModel'
+import type { AgentActivityEvent, AgentDialogMessage } from '../api/contracts'
+import {
+  applyStreamEventToTurn,
+  createHistoryTurns,
+  createMainAgentTurn,
+} from './chatModel'
 
 type TestEvent = Partial<Omit<AgentActivityEvent, 'type' | 'payload'>> &
   Pick<AgentActivityEvent, 'type' | 'payload'>
@@ -319,5 +323,73 @@ describe('chatModel', () => {
 
     expect(turn.usage).toBeUndefined()
     expect(turn.context).toBeUndefined()
+  })
+
+  it('преобразует историю диалога в ходы с репликой пользователя и ответом агента', () => {
+    const messages: readonly AgentDialogMessage[] = [
+      { role: 'user', text: 'Привет', createdAt: '2026-12-20T10:00:00.000Z' },
+      {
+        role: 'assistant',
+        text: 'Здравствуйте',
+        createdAt: '2026-12-20T10:01:00.000Z',
+      },
+      {
+        role: 'user',
+        text: 'Как дела?',
+        createdAt: '2026-12-20T10:02:00.000Z',
+      },
+      {
+        role: 'assistant',
+        text: 'Отлично',
+        createdAt: '2026-12-20T10:03:00.000Z',
+      },
+      {
+        role: 'assistant',
+        text: 'Продолжаю',
+        createdAt: '2026-12-20T10:04:00.000Z',
+      },
+    ]
+
+    const turns = createHistoryTurns(messages)
+
+    expect(turns).toEqual([
+      {
+        id: 'history-0',
+        prompt: 'Привет',
+        messages: [{ itemId: 'history-1', text: 'Здравствуйте' }],
+        activities: [],
+        status: 'succeeded',
+      },
+      {
+        id: 'history-2',
+        prompt: 'Как дела?',
+        messages: [
+          { itemId: 'history-3', text: 'Отлично' },
+          { itemId: 'history-4', text: 'Продолжаю' },
+        ],
+        activities: [],
+        status: 'succeeded',
+      },
+    ])
+  })
+
+  it('создаёт ход для ответа агента, если история начинается не с реплики пользователя', () => {
+    const turns = createHistoryTurns([
+      {
+        role: 'assistant',
+        text: 'Начало диалога',
+        createdAt: '2026-12-20T10:00:00.000Z',
+      },
+    ])
+
+    expect(turns).toEqual([
+      {
+        id: 'history-0',
+        prompt: '',
+        messages: [{ itemId: 'history-0', text: 'Начало диалога' }],
+        activities: [],
+        status: 'succeeded',
+      },
+    ])
   })
 })

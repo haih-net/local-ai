@@ -18,7 +18,6 @@ export const AgentsAppAgentList: React.FC<AgentsAppAgentListProps> = ({
   agents,
   activeAgentId,
   onSelect,
-  onOpen,
   onCreate,
 }) => {
   return (
@@ -47,7 +46,6 @@ export const AgentsAppAgentList: React.FC<AgentsAppAgentListProps> = ({
               active={agent.id === activeAgentId}
               agent={agent}
               key={agent.id}
-              onOpen={onOpen}
               onSelect={onSelect}
             />
           ))}

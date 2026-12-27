@@ -1,8 +1,8 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { createAgent, fetchAgents } from '../api/agents'
+import { createAgent, fetchAgentDialog, fetchAgents } from '../api/agents'
 import {
   createAgentConfig,
   fetchAgentConfigDraft,
@@ -20,6 +20,7 @@ import type {
   AgentActivityEvent,
   AgentConfigSchema,
   AgentConfiguration,
+  AgentDialog,
   AgentSummary,
 } from '../api/contracts'
 import {
@@ -30,6 +31,8 @@ import { MainAgentApp } from '.'
 
 vi.mock('../api/agents', () => ({
   fetchAgents: vi.fn(),
+  fetchAgentDialog: vi.fn(),
+  fetchAgentDialogs: vi.fn(),
   createAgent: vi.fn(),
 }))
 
@@ -58,6 +61,7 @@ vi.mock('../api/agentStream', async (importOriginal) => {
 })
 
 const mockedFetchAgents = vi.mocked(fetchAgents)
+const mockedFetchAgentDialog = vi.mocked(fetchAgentDialog)
 const mockedCreateAgent = vi.mocked(createAgent)
 const mockedFetchConfigs = vi.mocked(fetchAgentConfigs)
 const mockedFetchSchema = vi.mocked(fetchAgentConfigSchema)
@@ -85,6 +89,36 @@ const localAgent: AgentSummary = {
   name: 'Локальный агент',
   configId: 'config-local',
   configName: 'Локальная конфигурация',
+}
+
+const dialogHistory: AgentDialog = {
+  id: 'dialog-42',
+  title: 'Старый диалог',
+  preview: 'Как дела?',
+  createdAt: '2026-12-20T10:00:00.000Z',
+  updatedAt: '2026-12-20T10:05:00.000Z',
+  messages: [
+    {
+      role: 'user',
+      text: 'Привет',
+      createdAt: '2026-12-20T10:00:00.000Z',
+    },
+    {
+      role: 'assistant',
+      text: 'Здравствуйте',
+      createdAt: '2026-12-20T10:01:00.000Z',
+    },
+    {
+      role: 'user',
+      text: 'Как дела?',
+      createdAt: '2026-12-20T10:04:00.000Z',
+    },
+    {
+      role: 'assistant',
+      text: 'Отлично',
+      createdAt: '2026-12-20T10:05:00.000Z',
+    },
+  ],
 }
 
 const mainConfig: AgentConfiguration = {
@@ -166,6 +200,7 @@ describe('MainAgentApp', () => {
     vi.resetAllMocks()
     window.localStorage.clear()
     mockedFetchAgents.mockResolvedValue([mainAgent])
+    mockedFetchAgentDialog.mockResolvedValue(dialogHistory)
     mockedFetchConfigs.mockResolvedValue([mainConfig])
     mockedFetchSchema.mockResolvedValue(configSchema)
     mockedFetchSettingsSchema.mockResolvedValue(configSchema)
@@ -181,6 +216,231 @@ describe('MainAgentApp', () => {
     })
     mockedCreateConfig.mockResolvedValue(mainConfig)
     mockedCreateAgent.mockResolvedValue(mainAgent)
+  })
+
+  it('показывает в шапке только имя агента и выпадающее меню с его данными', async () => {
+    const user = userEvent.setup()
+    render(<MainAgentApp />)
+    await screen.findByText('Первый агент')
+
+    expect(screen.queryByText(/Конфигурация/)).not.toBeInTheDocument()
+    expect(screen.queryByText('agent-main')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Агенты' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('menu', { name: 'Данные агента' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Данные агента' }))
+
+    const menu = screen.getByRole('menu', { name: 'Данные агента' })
+
+    expect(within(menu).getByText('Первый агент')).toBeInTheDocument()
+    expect(within(menu).getByText('Основная конфигурация')).toBeInTheDocument()
+    expect(within(menu).getByText('agent-main')).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+
+    expect(
+      screen.queryByRole('menu', { name: 'Данные агента' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('открывает выбранный диалог по sessionId и продолжает тот же тред', async () => {
+    mockedStream
+      .mockImplementationOnce(async (_request, options) => {
+        options.onEvent(
+          createStreamEvent({
+            sequence: 1,
+            type: 'message.completed',
+            payload: { content: 'Продолжаю', sessionId: 'dialog-42' },
+          }),
+        )
+      })
+      .mockImplementationOnce(async (_request, options) => {
+        options.onEvent(
+          createStreamEvent({
+            sequence: 2,
+            type: 'message.completed',
+            payload: { content: 'Ещё ответ', sessionId: 'dialog-42' },
+          }),
+        )
+      })
+
+    const user = userEvent.setup()
+    render(
+      <MainAgentApp
+        params={{ agentId: 'agent-main', sessionId: 'dialog-42' }}
+      />,
+    )
+
+    expect(await screen.findByText('Привет')).toBeInTheDocument()
+    expect(screen.getByText('Здравствуйте')).toBeInTheDocument()
+    expect(screen.getByText('Как дела?')).toBeInTheDocument()
+    expect(screen.getByText('Отлично')).toBeInTheDocument()
+    expect(mockedFetchAgentDialog).toHaveBeenCalledWith(
+      'agent-main',
+      'dialog-42',
+    )
+    expect(
+      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
+    ).toBe('dialog-42')
+
+    await sendMessage(user, 'Продолжаем')
+
+    await waitFor(() => {
+      expect(mockedStream).toHaveBeenCalledTimes(1)
+    })
+
+    await screen.findByText('Продолжаю')
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: 'Остановить' }),
+      ).not.toBeInTheDocument()
+    })
+
+    await sendMessage(user, 'И ещё раз')
+    await waitFor(() => {
+      expect(mockedStream).toHaveBeenCalledTimes(2)
+    })
+
+    const firstRequest = mockedStream.mock.calls[0]?.[0]
+    const secondRequest = mockedStream.mock.calls[1]?.[0]
+
+    expect(firstRequest).toMatchObject({
+      agentId: 'agent-main',
+      message: 'Продолжаем',
+      sessionId: 'dialog-42',
+    })
+    expect(secondRequest).toMatchObject({
+      agentId: 'agent-main',
+      message: 'И ещё раз',
+      sessionId: 'dialog-42',
+      conversationId: firstRequest?.conversationId,
+    })
+  })
+
+  it('показывает загрузку истории диалога', async () => {
+    mockedFetchAgentDialog.mockReturnValueOnce(
+      new Promise<AgentDialog>(() => undefined),
+    )
+
+    render(
+      <MainAgentApp
+        params={{ agentId: 'agent-main', sessionId: 'dialog-42' }}
+      />,
+    )
+
+    await screen.findByText('Первый агент')
+    expect(
+      await screen.findByText('Загрузка истории диалога…'),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Сообщение агенту')).toBeDisabled()
+  })
+
+  it('показывает ошибку истории диалога и загружает её по кнопке «Повторить»', async () => {
+    mockedFetchAgentDialog
+      .mockRejectedValueOnce(new Error('Диалог dialog-42 не найден'))
+      .mockResolvedValueOnce(dialogHistory)
+
+    const user = userEvent.setup()
+    render(
+      <MainAgentApp
+        params={{ agentId: 'agent-main', sessionId: 'dialog-42' }}
+      />,
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Диалог dialog-42 не найден',
+    )
+    expect(screen.getByLabelText('Сообщение агенту')).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'Повторить' }))
+
+    expect(await screen.findByText('Здравствуйте')).toBeInTheDocument()
+    expect(mockedFetchAgentDialog).toHaveBeenCalledTimes(2)
+  })
+
+  it('показывает пустой открытый диалог', async () => {
+    mockedFetchAgentDialog.mockResolvedValueOnce({
+      ...dialogHistory,
+      messages: [],
+    })
+
+    render(
+      <MainAgentApp
+        params={{ agentId: 'agent-main', sessionId: 'dialog-empty' }}
+      />,
+    )
+
+    expect(
+      await screen.findByText(
+        'В этом диалоге пока нет сообщений. Напишите сообщение — оно продолжит этот тред.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('начинает новый тред после сброса активного диалога кнопкой «Новый диалог»', async () => {
+    mockedStream.mockImplementation(async (_request, options) => {
+      options.onEvent(
+        createStreamEvent({
+          sequence: 1,
+          type: 'message.completed',
+          payload: { content: 'Готово' },
+        }),
+      )
+    })
+
+    const user = userEvent.setup()
+    const view = render(
+      <MainAgentApp
+        params={{ agentId: 'agent-main', sessionId: 'dialog-42' }}
+      />,
+    )
+
+    expect(await screen.findByText('Здравствуйте')).toBeInTheDocument()
+    expect(
+      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
+    ).toBe('dialog-42')
+
+    window.localStorage.removeItem('local-ai-agent:agent-main:session-id')
+    view.rerender(<MainAgentApp params={{ agentId: 'agent-main' }} />)
+
+    await waitFor(() => {
+      expect(screen.queryByText('Здравствуйте')).not.toBeInTheDocument()
+    })
+    expect(
+      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
+    ).toBeNull()
+
+    await sendMessage(user, 'Новый тред')
+
+    expect(await screen.findByText('Готово')).toBeInTheDocument()
+    expect(mockedStream).toHaveBeenCalledTimes(1)
+    expect(mockedStream.mock.calls[0]?.[0]).toMatchObject({
+      agentId: 'agent-main',
+      message: 'Новый тред',
+    })
+    expect(mockedStream.mock.calls[0]?.[0]?.sessionId).toBeUndefined()
+  })
+
+  it('оставляет открытый диалог, когда окно агента открывают без sessionId повторно', async () => {
+    const view = render(
+      <MainAgentApp
+        params={{ agentId: 'agent-main', sessionId: 'dialog-42' }}
+      />,
+    )
+
+    expect(await screen.findByText('Здравствуйте')).toBeInTheDocument()
+
+    view.rerender(<MainAgentApp params={{ agentId: 'agent-main' }} />)
+
+    expect(screen.getByText('Здравствуйте')).toBeInTheDocument()
+    expect(screen.getByText('Отлично')).toBeInTheDocument()
+    expect(
+      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
+    ).toBe('dialog-42')
   })
 
   it('открывает первого агента и шлёт запрос с его идентификатором', async () => {

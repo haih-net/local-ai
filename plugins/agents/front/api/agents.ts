@@ -4,6 +4,9 @@ import {
 } from '@local-ai/plugin-contracts/front'
 
 import type {
+  AgentDialog,
+  AgentDialogMessageRole,
+  AgentDialogSummary,
   AgentSummary,
   CreateAgentInput,
   UpdateAgentInput,
@@ -55,6 +58,35 @@ const UPDATE_AGENT_MUTATION = `mutation UpdateAgent(
 
 const DELETE_AGENT_MUTATION = `mutation DeleteAgent($id: String!) {
   deleteAgent(id: $id)
+}`
+
+const AGENT_DIALOG_FIELDS = `
+  id
+  title
+  preview
+  createdAt
+  updatedAt
+`
+
+const AGENT_DIALOGS_QUERY = `query AgentDialogs($agentId: String!, $limit: Int) {
+  agentDialogs(agentId: $agentId, limit: $limit) {
+    ${AGENT_DIALOG_FIELDS}
+  }
+}`
+
+const AGENT_DIALOG_QUERY = `query AgentDialog(
+  $agentId: String!
+  $dialogId: String!
+  $limit: Int
+) {
+  agentDialog(agentId: $agentId, dialogId: $dialogId, limit: $limit) {
+    ${AGENT_DIALOG_FIELDS}
+    messages {
+      role
+      text
+      createdAt
+    }
+  }
 }`
 
 /** Загружает всех настроенных агентов из ядра. */
@@ -109,4 +141,61 @@ export async function deleteAgent(id: string): Promise<void> {
     { id },
   )
   notifyAgentListChanged()
+}
+
+/** Читает роль автора сообщения из ответа GraphQL. */
+function readMessageRole(role: string): AgentDialogMessageRole {
+  return role === 'assistant' ? 'assistant' : 'user'
+}
+
+/** Загружает список диалогов агента, отсортированный ядром по updatedAt. */
+export async function fetchAgentDialogs(
+  agentId: string,
+  limit?: number,
+  signal?: AbortSignal,
+): Promise<readonly AgentDialogSummary[]> {
+  const data = await requestGraphql<{
+    readonly agentDialogs: readonly AgentDialogSummary[]
+  }>(
+    AGENT_DIALOGS_QUERY,
+    {
+      agentId,
+      ...(limit === undefined ? {} : { limit }),
+    },
+    signal,
+  )
+
+  return data.agentDialogs
+}
+
+/** Загружает диалог агента вместе с историей сообщений. */
+export async function fetchAgentDialog(
+  agentId: string,
+  dialogId: string,
+  limit?: number,
+  signal?: AbortSignal,
+): Promise<AgentDialog> {
+  const data = await requestGraphql<{
+    readonly agentDialog: AgentDialog | null
+  }>(
+    AGENT_DIALOG_QUERY,
+    {
+      agentId,
+      dialogId,
+      ...(limit === undefined ? {} : { limit }),
+    },
+    signal,
+  )
+
+  if (data.agentDialog === null) {
+    throw new Error(`Диалог ${dialogId} не найден`)
+  }
+
+  return {
+    ...data.agentDialog,
+    messages: data.agentDialog.messages.map((message) => ({
+      ...message,
+      role: readMessageRole(message.role),
+    })),
+  }
 }

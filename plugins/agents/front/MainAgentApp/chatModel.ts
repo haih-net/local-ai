@@ -1,4 +1,4 @@
-import type { AgentActivityEvent } from '../api/contracts'
+import type { AgentActivityEvent, AgentDialogMessage } from '../api/contracts'
 import {
   formatJsonValue,
   readJsonBoolean,
@@ -23,6 +23,50 @@ export const createMainAgentTurn = (
   activities: [],
   status: 'streaming',
 })
+
+/** Преобразует историю диалога агента в ходы окна для отображения. */
+export const createHistoryTurns = (
+  messages: readonly AgentDialogMessage[],
+): readonly MainAgentTurn[] => {
+  const turns: MainAgentTurn[] = []
+
+  messages.forEach((message, index) => {
+    if (message.role === 'user') {
+      turns.push({
+        id: `history-${String(index)}`,
+        prompt: message.text,
+        messages: [],
+        activities: [],
+        status: 'succeeded',
+      })
+      return
+    }
+
+    const lastIndex = turns.length - 1
+    const lastTurn = turns[lastIndex]
+
+    if (lastTurn === undefined) {
+      turns.push({
+        id: `history-${String(index)}`,
+        prompt: '',
+        messages: [{ itemId: `history-${String(index)}`, text: message.text }],
+        activities: [],
+        status: 'succeeded',
+      })
+      return
+    }
+
+    turns[lastIndex] = {
+      ...lastTurn,
+      messages: [
+        ...lastTurn.messages,
+        { itemId: `history-${String(index)}`, text: message.text },
+      ],
+    }
+  })
+
+  return turns
+}
 
 /** Добавляет дельту текста в сообщение с указанным itemId. */
 const appendMessageText = (

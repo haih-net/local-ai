@@ -7,22 +7,7 @@ export const MainAgentAppChatNameStyled = styled.span`
   font-weight: 600;
 `
 
-/** Показывает папку и область профиля агента. */
-export const MainAgentAppChatFolderStyled = styled.span`
-  padding: 0.1rem 0.45rem;
-  border: 1px solid var(--local-ai-color-border);
-  border-radius: 999px;
-  color: var(--local-ai-color-text-muted);
-  font: 400 0.7rem/1.4 var(--local-ai-font-mono);
-`
-
-/** Показывает технический идентификатор агента-провайдера. */
-export const MainAgentAppChatProviderIdStyled = styled.span`
-  color: var(--local-ai-color-text-muted);
-  font: 400 0.68rem/1.4 var(--local-ai-font-mono);
-`
-
-/** Группирует название, папку и идентификатор агента. */
+/** Группирует название агента в шапке диалога. */
 export const MainAgentAppChatAgentStyled = styled.div`
   display: flex;
   min-width: 0;
@@ -59,6 +44,37 @@ export const MainAgentAppChatEmptyStyled = styled.p`
   color: var(--local-ai-color-text-muted);
   font-size: 0.86rem;
   line-height: 1.5;
+  text-align: center;
+`
+
+/** Показывает состояние загрузки истории диалога. */
+export const MainAgentAppChatStateStyled = styled.p`
+  margin: auto;
+  color: var(--local-ai-color-text-muted);
+  font-size: 0.84rem;
+  line-height: 1.5;
+  text-align: center;
+`
+
+/** Показывает текст ошибки загрузки истории диалога. */
+export const MainAgentAppChatHistoryErrorTextStyled = styled.span`
+  color: var(--local-ai-color-danger);
+  font-size: 0.84rem;
+  line-height: 1.5;
+`
+
+/** Формирует сообщение об ошибке загрузки истории диалога. */
+export const MainAgentAppChatHistoryErrorStyled = styled.div`
+  display: grid;
+  max-width: 34rem;
+  justify-items: center;
+  gap: 0.5rem;
+  margin: auto;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid
+    color-mix(in srgb, var(--local-ai-color-danger) 45%, transparent);
+  border-radius: var(--local-ai-radius-medium);
+  background: color-mix(in srgb, var(--local-ai-color-danger) 10%, transparent);
   text-align: center;
 `
 

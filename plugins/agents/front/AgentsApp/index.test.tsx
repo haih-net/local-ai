@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createAgent,
   deleteAgent,
+  fetchAgentDialogs,
   fetchAgents,
   updateAgent,
 } from '../api/agents'
@@ -29,12 +30,14 @@ import { fetchProviderModels } from '../api/models'
 import type {
   AgentConfigSchema,
   AgentConfiguration,
+  AgentDialogSummary,
   AgentSummary,
 } from '../api/contracts'
 import { AgentsApp } from '.'
 
 vi.mock('../api/agents', () => ({
   fetchAgents: vi.fn(),
+  fetchAgentDialogs: vi.fn(),
   createAgent: vi.fn(),
   updateAgent: vi.fn(),
   deleteAgent: vi.fn(),
@@ -55,6 +58,7 @@ vi.mock('../api/models', () => ({
 }))
 
 const mockedFetchAgents = vi.mocked(fetchAgents)
+const mockedFetchAgentDialogs = vi.mocked(fetchAgentDialogs)
 const mockedCreateAgent = vi.mocked(createAgent)
 const mockedUpdateAgent = vi.mocked(updateAgent)
 const mockedDeleteAgent = vi.mocked(deleteAgent)
@@ -127,6 +131,22 @@ const createdAgent: AgentSummary = {
   configName: mainConfig.name,
 }
 
+const oldDialog: AgentDialogSummary = {
+  id: 'dialog-old',
+  title: 'Старый диалог',
+  preview: 'Обсудили релиз',
+  createdAt: '2026-12-20T10:00:00.000Z',
+  updatedAt: '2026-12-20T10:00:00.000Z',
+}
+
+const freshDialog: AgentDialogSummary = {
+  id: 'dialog-fresh',
+  title: 'Свежий диалог',
+  preview: 'Проверь сборку',
+  createdAt: '2026-12-28T09:00:00.000Z',
+  updatedAt: '2026-12-28T09:00:00.000Z',
+}
+
 const schema: AgentConfigSchema = {
   groups: [
     {
@@ -169,6 +189,7 @@ describe('AgentsApp', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mockedFetchAgents.mockResolvedValue([mainAgent, localAgent])
+    mockedFetchAgentDialogs.mockResolvedValue([oldDialog, freshDialog])
     mockedFetchConfigs.mockResolvedValue([mainConfig, localConfig])
     mockedFetchSchema.mockResolvedValue(schema)
     mockedFetchSettingsSchema.mockResolvedValue(schema)
@@ -188,26 +209,123 @@ describe('AgentsApp', () => {
     mockedCreateConfig.mockResolvedValue(newConfig)
   })
 
-  it('показывает список агентов, детали и открывает агента в отдельном окне', async () => {
-    const openAgentWindow = vi.fn()
+  it('показывает список агентов, диалоги выбранного агента и открывает диалог', async () => {
+    const openSystemApp = vi.fn(
+      (event: Event) => (event as CustomEvent<OpenSystemAppEventDetail>).detail,
+    )
+
+    window.addEventListener(OPEN_SYSTEM_APP_EVENT, openSystemApp)
     const user = userEvent.setup()
-    render(<AgentsApp openAgentWindow={openAgentWindow} />)
+    render(<AgentsApp />)
 
     expect((await screen.findAllByText('Первый агент')).length).toBeGreaterThan(
       0,
     )
     expect(screen.getAllByText('Локальный агент').length).toBeGreaterThan(0)
-    await user.click(screen.getByRole('button', { name: /Локальный агент/ }))
+    expect(
+      screen.queryByRole('button', { name: 'Открыть' }),
+    ).not.toBeInTheDocument()
+
+    const localRow = screen.getByRole('button', { name: /Локальный агент/ })
+
+    expect(localRow).toHaveTextContent('Локальный агент')
+    expect(localRow).toHaveTextContent('Конфигурация: Локальная конфигурация')
+
+    await user.click(localRow)
     expect(screen.getByText('Локальная конфигурация')).toBeInTheDocument()
     expect(screen.getByText('Идентификатор')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Открыть' }),
+    ).not.toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(mockedFetchAgentDialogs).toHaveBeenLastCalledWith('agent-local')
+    })
+
+    const dialogsList = await screen.findByRole('list', {
+      name: 'Диалоги агента',
+    })
+
+    const dialogButtons = within(dialogsList).getAllByRole('button')
+    const dialogNames = dialogButtons.map((button) => button.textContent)
+
+    expect(dialogNames[0]).toContain('Свежий диалог')
+    expect(dialogNames[1]).toContain('Старый диалог')
+
     await user.click(
-      screen.getAllByRole('button', { name: 'Открыть' })[1] as HTMLElement,
+      within(dialogsList).getByRole('button', { name: /Старый диалог/ }),
     )
 
-    expect(openAgentWindow).toHaveBeenCalledWith(
-      'agent-local',
-      'Локальный агент',
+    expect(openSystemApp).toHaveBeenCalledTimes(1)
+    expect(openSystemApp.mock.results[0]?.value).toEqual({
+      appId: 'main-agent',
+      params: { agentId: 'agent-local', sessionId: 'dialog-old' },
+    })
+    window.removeEventListener(OPEN_SYSTEM_APP_EVENT, openSystemApp)
+  })
+
+  it('открывает новый диалог без sessionId и забывает активный тред агента', async () => {
+    const openSystemApp = vi.fn(
+      (event: Event) => (event as CustomEvent<OpenSystemAppEventDetail>).detail,
     )
+
+    window.localStorage.setItem(
+      'local-ai-agent:agent-main:session-id',
+      'dialog-old',
+    )
+    window.addEventListener(OPEN_SYSTEM_APP_EVENT, openSystemApp)
+    const user = userEvent.setup()
+    render(<AgentsApp />)
+
+    await screen.findAllByText('Первый агент')
+    await user.click(screen.getByRole('button', { name: 'Новый диалог' }))
+
+    expect(openSystemApp).toHaveBeenCalledTimes(1)
+    expect(openSystemApp.mock.results[0]?.value).toEqual({
+      appId: 'main-agent',
+      params: { agentId: 'agent-main' },
+    })
+    expect(
+      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
+    ).toBeNull()
+    window.removeEventListener(OPEN_SYSTEM_APP_EVENT, openSystemApp)
+  })
+
+  it('показывает загрузку, пустоту и ошибку списка диалогов', async () => {
+    mockedFetchAgentDialogs.mockReturnValueOnce(
+      new Promise<readonly AgentDialogSummary[]>(() => undefined),
+    )
+
+    const view = render(<AgentsApp />)
+
+    await screen.findAllByText('Первый агент')
+    expect(await screen.findByText('Загрузка диалогов…')).toBeInTheDocument()
+
+    mockedFetchAgentDialogs.mockResolvedValueOnce([])
+    view.unmount()
+
+    render(<AgentsApp />)
+    await screen.findAllByText('Первый агент')
+    expect(await screen.findByText('Пока нет диалогов.')).toBeInTheDocument()
+  })
+
+  it('показывает ошибку диалогов и повторяет загрузку по кнопке', async () => {
+    mockedFetchAgentDialogs
+      .mockRejectedValueOnce(new Error('Codex недоступен'))
+      .mockResolvedValueOnce([oldDialog, freshDialog])
+
+    const user = userEvent.setup()
+    render(<AgentsApp />)
+
+    await screen.findAllByText('Первый агент')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Codex недоступен',
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Повторить' }))
+
+    expect(await screen.findByText('Старый диалог')).toBeInTheDocument()
+    expect(mockedFetchAgentDialogs).toHaveBeenCalledTimes(2)
   })
 
   it('открывает конфигурацию выбранного агента в отдельном приложении', async () => {

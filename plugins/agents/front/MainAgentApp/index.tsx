@@ -37,7 +37,7 @@ export const MainAgentApp: React.FC<SystemAppComponentProps> = ({ params }) => {
 
   if (state.status === 'ready') {
     return (
-      <MainAgentAppChat agent={state.agent} onOpenAgents={handleOpenAgents} />
+      <MainAgentAppChat agent={state.agent} sessionId={params?.sessionId} />
     )
   }
 

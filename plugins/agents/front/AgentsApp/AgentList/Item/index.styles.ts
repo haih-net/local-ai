@@ -1,13 +1,12 @@
 import { styled } from '@linaria/react'
 
-/** Отображает имя агента в строке списка. */
+/** Отображает имя агента в строке списка полностью, без обрезки. */
 export const AgentsAppAgentListItemNameStyled = styled.span`
-  overflow: hidden;
   color: var(--local-ai-color-text);
   font-size: 0.84rem;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 `
 
 /** Показывает папку и область агента в строке списка. */
@@ -54,8 +53,7 @@ export const AgentsAppAgentListItemSelectStyled = styled.button`
 /** Формирует карточку агента в списке. */
 export const AgentsAppAgentListItemStyled = styled.li`
   display: flex;
-  align-items: center;
-  gap: 0.35rem;
+  align-items: stretch;
   padding: 0.2rem;
   border: 1px solid var(--local-ai-color-border);
   border-radius: var(--local-ai-radius-medium);

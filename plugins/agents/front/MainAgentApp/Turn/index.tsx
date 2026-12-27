@@ -26,9 +26,11 @@ export const MainAgentTurnView: React.FC<MainAgentTurnViewProps> = ({
 
   return (
     <MainAgentTurnViewStyled>
-      <MainAgentTurnViewPromptStyled>
-        {turn.prompt}
-      </MainAgentTurnViewPromptStyled>
+      {turn.prompt.length > 0 ? (
+        <MainAgentTurnViewPromptStyled>
+          {turn.prompt}
+        </MainAgentTurnViewPromptStyled>
+      ) : null}
       {turn.activities.length > 0 ? (
         <MainAgentTurnViewActivitiesStyled>
           {turn.activities.map((activity) => (

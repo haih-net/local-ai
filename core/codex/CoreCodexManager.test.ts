@@ -6,6 +6,7 @@ import type { AgentAdapterEvent } from '../agents/contracts'
 import type { AgentTurnResult } from '../agents/contracts'
 import {
   CoreCodexManager,
+  CoreCodexThreadNotFoundError,
   JsonLineDecoder,
   type CoreCodexContextWindowSource,
   type CoreCodexModelWindowRequest,
@@ -136,6 +137,86 @@ input.on('line', (line) => {
         },
       })
     }
+    return
+  }
+  if (message.method === 'thread/read') {
+    writeFileSync('thread-read.json', JSON.stringify(message.params))
+    const threadId = message.params.threadId
+    if (threadId === 'thread-timeout') {
+      return
+    }
+    if (threadId === 'thread-missing') {
+      send({
+        id: message.id,
+        error: { code: -32600, message: 'thread not loaded: ' + threadId },
+      })
+      return
+    }
+    if (threadId === 'thread-invalid') {
+      send({
+        id: message.id,
+        error: { code: -32600, message: 'invalid thread id: invalid character' },
+      })
+      return
+    }
+    send({
+      id: message.id,
+      result: {
+        thread: {
+          id: threadId,
+          name: 'История',
+          preview: 'Привет',
+          createdAt: 1766800000,
+          updatedAt: 1766800600,
+          originator:
+            threadId === 'thread-foreign'
+              ? 'local-ai-core:other-agent'
+              : 'local-ai-core:agent-read',
+          parentThreadId: threadId === 'thread-sub' ? 'thread-root' : null,
+          turns: [
+            {
+              id: 'turn-1',
+              startedAt: 1766800000,
+              completedAt: 1766800010,
+              items: [
+                {
+                  id: 'u1',
+                  type: 'userMessage',
+                  content: [{ type: 'text', text: 'Привет' }],
+                  startedAtMs: 1766800000000,
+                },
+                { id: 'r1', type: 'reasoning', summary: ['думаю'] },
+                {
+                  id: 'c1',
+                  type: 'commandExecution',
+                  command: 'ls',
+                  aggregatedOutput: 'file',
+                },
+                {
+                  id: 'a1',
+                  type: 'agentMessage',
+                  text: 'Ответ',
+                  startedAtMs: 1766800010000,
+                },
+              ],
+            },
+            {
+              id: 'turn-2',
+              startedAt: 1766800020,
+              completedAt: 1766800030,
+              items: [
+                {
+                  id: 'u2',
+                  type: 'userMessage',
+                  content: [{ type: 'text', text: 'Ещё' }],
+                },
+                { id: 'a2', type: 'agentMessage', text: 'Ещё ответ' },
+              ],
+            },
+          ],
+        },
+      },
+    })
     return
   }
   if (message.method === 'turn/interrupt') {
@@ -1249,6 +1330,144 @@ describe('JsonLineDecoder', () => {
         name: 'local-ai-core:agent-list',
       })
       expect(processInfo.agentId).toBe('agent-list')
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('CoreCodexManager: история треда', () => {
+  it('читает тред через thread/read с ходами и отдаёт последние сообщения', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary)
+
+      const details = await manager.readThread({
+        agentId: 'agent-read',
+        threadId: 'thread-read',
+        limit: 3,
+      })
+
+      expect(details.thread).toMatchObject({
+        id: 'thread-read',
+        title: 'История',
+        originator: 'local-ai-core:agent-read',
+      })
+      expect(details.messages).toEqual([
+        {
+          role: 'assistant',
+          text: 'Ответ',
+          createdAt: new Date(1_766_800_010_000).toISOString(),
+        },
+        {
+          role: 'user',
+          text: 'Ещё',
+          createdAt: new Date(1_766_800_020_000).toISOString(),
+        },
+        {
+          role: 'assistant',
+          text: 'Ещё ответ',
+          createdAt: new Date(1_766_800_020_000).toISOString(),
+        },
+      ])
+      const readParams = JSON.parse(
+        await readFile(join(fixture.directory, 'thread-read.json'), 'utf8'),
+      ) as Record<string, unknown>
+
+      expect(readParams).toMatchObject({
+        threadId: 'thread-read',
+        includeTurns: true,
+      })
+      const processInfo = JSON.parse(
+        await readFile(join(fixture.directory, 'process.json'), 'utf8'),
+      ) as {
+        readonly clientInfo?: Record<string, unknown>
+        readonly agentId?: string
+      }
+
+      expect(processInfo.clientInfo).toMatchObject({
+        name: 'local-ai-core:agent-read',
+      })
+      expect(processInfo.agentId).toBe('agent-read')
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
+  })
+
+  it('возвращает всю переписку треда без лимита', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary)
+
+      const details = await manager.readThread({
+        agentId: 'agent-read',
+        threadId: 'thread-read',
+      })
+
+      expect(details.messages.map((message) => message.role)).toEqual([
+        'user',
+        'assistant',
+        'user',
+        'assistant',
+      ])
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
+  })
+
+  it('не отдаёт тред другого агента и субагентское ответвление', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary)
+
+      await expect(
+        manager.readThread({
+          agentId: 'agent-read',
+          threadId: 'thread-foreign',
+        }),
+      ).rejects.toBeInstanceOf(CoreCodexThreadNotFoundError)
+      await expect(
+        manager.readThread({ agentId: 'agent-read', threadId: 'thread-sub' }),
+      ).rejects.toBeInstanceOf(CoreCodexThreadNotFoundError)
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
+  })
+
+  it('отдаёт not_found, когда Codex не нашёл тред или id некорректен', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary)
+
+      await expect(
+        manager.readThread({
+          agentId: 'agent-read',
+          threadId: 'thread-missing',
+        }),
+      ).rejects.toBeInstanceOf(CoreCodexThreadNotFoundError)
+      await expect(
+        manager.readThread({
+          agentId: 'agent-read',
+          threadId: 'thread-invalid',
+        }),
+      ).rejects.toBeInstanceOf(CoreCodexThreadNotFoundError)
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
+  })
+
+  it('прерывает чтение треда по таймауту', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary)
+
+      await expect(
+        manager.readThread({
+          agentId: 'agent-read',
+          threadId: 'thread-timeout',
+          timeoutMs: 1_000,
+        }),
+      ).rejects.toThrow('Codex не ответил на thread/read')
     } finally {
       await rm(fixture.directory, { recursive: true, force: true })
     }

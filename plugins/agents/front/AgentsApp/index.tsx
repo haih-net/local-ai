@@ -12,9 +12,11 @@ import { AgentWizard } from '../AgentWizard'
 import { deleteAgent, fetchAgents } from '../api/agents'
 import { createDefaultAgent } from '../api/defaultAgent'
 import type { AgentSummary } from '../api/contracts'
+import { clearStoredSessionId } from '../MainAgentApp/storage'
 import { AgentsAppAgentDetails } from './AgentDetails'
 import { AgentsAppAgentList } from './AgentList'
 import { AgentsAppConfirmDialog } from './ConfirmDialog'
+import { useAgentDialogs } from './hooks/useAgentDialogs'
 import {
   AgentsAppBodyStyled,
   AgentsAppDescriptionStyled,
@@ -28,10 +30,7 @@ import {
 } from './index.styles'
 
 /** Управляет списком агентов, их созданием через мастер и удалением. */
-export const AgentsApp: React.FC<SystemAppComponentProps> = ({
-  params,
-  openAgentWindow,
-}) => {
+export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
   const [agents, setAgents] = useState<readonly AgentSummary[]>()
   const [loadError, setLoadError] = useState<string>()
   const [actionError, setActionError] = useState<string>()
@@ -82,21 +81,32 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({
   const activeAgent =
     agents?.find((agent) => agent.id === activeAgentId) ?? agents?.[0]
 
-  /** Открывает окно диалога с выбранным агентом. */
-  const handleOpen = useCallback(
-    (agentId: string): void => {
-      const target = agents?.find((agent) => agent.id === agentId)
-      if (target === undefined) {
-        return
-      }
-      if (openAgentWindow !== undefined) {
-        openAgentWindow(target.id, target.name)
-        return
-      }
-      openSystemApp('main-agent', { agentId: target.id })
-    },
-    [agents, openAgentWindow],
+  const { state: dialogsState, reload: reloadDialogs } = useAgentDialogs(
+    activeAgent?.id,
   )
+
+  /** Открывает выбранный диалог агента в окне «ИИ-Агент». */
+  const handleOpenDialog = useCallback(
+    (dialogId: string): void => {
+      if (activeAgent === undefined) {
+        return
+      }
+      openSystemApp('main-agent', {
+        agentId: activeAgent.id,
+        sessionId: dialogId,
+      })
+    },
+    [activeAgent],
+  )
+
+  /** Открывает новый тред с выбранным агентом в окне «ИИ-Агент». */
+  const handleNewDialog = useCallback((): void => {
+    if (activeAgent === undefined) {
+      return
+    }
+    clearStoredSessionId(activeAgent.id)
+    openSystemApp('main-agent', { agentId: activeAgent.id })
+  }, [activeAgent])
 
   /** Открывает приложение конфигураций на конфигурации агента. */
   const handleOpenConfig = useCallback((configId: string): void => {
@@ -218,7 +228,6 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({
           activeAgentId={activeAgent?.id}
           agents={agents ?? []}
           onCreate={handleStartCreate}
-          onOpen={handleOpen}
           onSelect={handleSelect}
         />
         <AgentsAppMainStyled>
@@ -248,10 +257,13 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({
               )}
               <AgentsAppAgentDetails
                 agent={activeAgent}
+                dialogsState={dialogsState}
                 onDelete={handleRequestDelete}
                 onEdit={handleStartEdit}
-                onOpen={handleOpen}
+                onNewDialog={handleNewDialog}
                 onOpenConfig={handleOpenConfig}
+                onOpenDialog={handleOpenDialog}
+                onRetryDialogs={reloadDialogs}
               />
             </>
           ) : null}

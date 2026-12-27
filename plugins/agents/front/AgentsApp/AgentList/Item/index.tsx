@@ -1,8 +1,6 @@
 import type React from 'react'
 import { useCallback } from 'react'
 
-import { Button } from '@local-ai/ui-kit'
-
 import type { AgentsAppAgentListItemProps } from '../../interfaces'
 import {
   AgentsAppAgentListItemFolderStyled,
@@ -12,22 +10,16 @@ import {
   AgentsAppAgentListItemTextStyled,
 } from './index.styles'
 
-/** Отображает одного агента в списке с выбором и действием открытия. */
+/** Отображает одного агента в списке; клик по строке выбирает агента. */
 export const AgentsAppAgentListItem: React.FC<AgentsAppAgentListItemProps> = ({
   agent,
   active,
   onSelect,
-  onOpen,
 }) => {
   /** Выбирает агента для просмотра деталей. */
   const handleSelect = useCallback((): void => {
     onSelect(agent.id)
   }, [agent.id, onSelect])
-
-  /** Открывает окно диалога с агентом. */
-  const handleOpen = useCallback((): void => {
-    onOpen(agent.id)
-  }, [agent.id, onOpen])
 
   return (
     <AgentsAppAgentListItemStyled data-active={active}>
@@ -45,9 +37,6 @@ export const AgentsAppAgentListItem: React.FC<AgentsAppAgentListItemProps> = ({
           </AgentsAppAgentListItemFolderStyled>
         </AgentsAppAgentListItemTextStyled>
       </AgentsAppAgentListItemSelectStyled>
-      <Button onPress={handleOpen} size="small" variant="ghost">
-        Открыть
-      </Button>
     </AgentsAppAgentListItemStyled>
   )
 }

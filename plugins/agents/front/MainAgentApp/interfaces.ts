@@ -43,12 +43,22 @@ export interface MainAgentTurn {
   readonly context?: AgentContextView
 }
 
+/** Состояние загрузки истории открытого диалога агента. */
+export type MainAgentHistoryState =
+  | { readonly status: 'ready' }
+  | { readonly status: 'loading' }
+  | { readonly status: 'error'; readonly message: string }
+
 /** Состояние и действия диалога с агентом. */
 export interface AgentChatController {
   readonly turns: readonly MainAgentTurn[]
   readonly isStreaming: boolean
   /** Последний полученный контекст диалога; хранится только в памяти окна. */
   readonly context?: AgentContextView
+  /** Состояние загрузки истории выбранного диалога. */
+  readonly history: MainAgentHistoryState
+  /** Повторяет загрузку истории выбранного диалога. */
+  readonly retryHistory: () => void
   readonly send: (message: string) => void
   readonly stop: () => void
 }
@@ -72,7 +82,13 @@ export interface MainAgentSelectionController {
 /** Свойства окна диалога с конкретным агентом. */
 export interface MainAgentChatProps {
   readonly agent: AgentSummary
-  readonly onOpenAgents: () => void
+  /** Идентификатор открытого диалога; без него окно продолжает активный тред. */
+  readonly sessionId?: string
+}
+
+/** Свойства выпадающего меню с данными агента в шапке диалога. */
+export interface MainAgentAppChatAgentMenuProps {
+  readonly agent: AgentSummary
 }
 
 /** Свойства сценария создания агента. */

@@ -12,8 +12,10 @@ import type {
 } from '../agents/AgentConfigService'
 import type { AgentService } from '../agents/AgentService'
 import type { Agent } from '../agents/AgentService'
+import { CoreCodexThreadNotFoundError } from '../codex/CoreCodexManager'
 import {
   selectAgentDialogs,
+  type CoreCodexThreadMessage,
   type CoreCodexThreadSummary,
 } from '../codex/codexThreads'
 import type {
@@ -62,6 +64,11 @@ interface AgentSchemaView {
   readonly agent: Agent
   readonly configurationName: string
   readonly configurationFolder: string | null
+}
+
+/** Диалог агента для GraphQL: метаданные треда и сообщения переписки. */
+interface AgentDialogView extends CoreCodexThreadSummary {
+  readonly messages: readonly CoreCodexThreadMessage[]
 }
 
 /** Зависимости единой GraphQL-схемы ядра. */
@@ -346,8 +353,9 @@ export const createCoreSchema = ({
     builder.objectRef<AgentCapabilities>('AgentCapabilities')
 
   const agentRef = builder.objectRef<AgentSchemaView>('Agent')
-  const agentDialogRef =
-    builder.objectRef<CoreCodexThreadSummary>('AgentDialog')
+  const agentDialogRef = builder.objectRef<AgentDialogView>('AgentDialog')
+  const agentDialogMessageRef =
+    builder.objectRef<CoreCodexThreadMessage>('AgentDialogMessage')
 
   const agentConfigurationRef =
     builder.objectRef<AgentConfigurationView>('AgentConfiguration')
@@ -697,10 +705,32 @@ export const createCoreSchema = ({
     }),
   })
 
+  agentDialogMessageRef.implement({
+    fields: (field) => ({
+      createdAt: field.string({
+        nullable: false,
+        resolve: (message) => message.createdAt,
+      }),
+      role: field.string({
+        nullable: false,
+        resolve: (message) => message.role,
+      }),
+      text: field.string({
+        nullable: false,
+        resolve: (message) => message.text,
+      }),
+    }),
+  })
+
   agentDialogRef.implement({
     fields: (field) => ({
       createdAt: field.string({ resolve: (dialog) => dialog.createdAt }),
       id: field.string({ resolve: (dialog) => dialog.id }),
+      messages: field.field({
+        type: [agentDialogMessageRef],
+        nullable: false,
+        resolve: (dialog) => dialog.messages,
+      }),
       preview: field.string({ resolve: (dialog) => dialog.preview }),
       title: field.string({
         nullable: true,
@@ -913,7 +943,55 @@ export const createCoreSchema = ({
               threads,
               agent.id,
               normalizeAgentDialogsLimit(args.limit),
-            )
+            ).map((dialog) => ({ ...dialog, messages: [] }))
+          }),
+      }),
+      agentDialog: field.field({
+        type: agentDialogRef,
+        nullable: true,
+        args: {
+          agentId: field.arg({ type: 'String', required: true }),
+          dialogId: field.arg({ type: 'String', required: true }),
+          limit: field.arg({ type: 'Int' }),
+        },
+        resolve: (_parent, args) =>
+          executeAgentCommand(async () => {
+            const service = requireAgentService(agentService)
+            const agent = await service.get(args.agentId)
+            if (agent === undefined) {
+              throw new GraphQLError(`Агент ${args.agentId} не найден`, {
+                extensions: { code: 'not_found' },
+              })
+            }
+            const manager = requireAgentProviderPool(
+              agentProviderPool,
+            ).managerFor(agent.id)
+
+            if (manager === undefined) {
+              throw new GraphQLError(
+                `Не удалось получить диалог агента: провайдер Codex для агента ${agent.id} не настроен`,
+                { extensions: { code: 'adapter_error' } },
+              )
+            }
+            try {
+              const history = await manager.readThread({
+                agentId: agent.id,
+                threadId: args.dialogId,
+                limit: normalizeAgentDialogMessagesLimit(args.limit),
+              })
+
+              return { ...history.thread, messages: history.messages }
+            } catch (error) {
+              if (error instanceof CoreCodexThreadNotFoundError) {
+                throw new GraphQLError(`Диалог ${args.dialogId} не найден`, {
+                  extensions: { code: 'not_found' },
+                })
+              }
+              throw new GraphQLError(
+                `Не удалось получить диалог агента: ${error instanceof Error ? error.message : String(error)}`,
+                { extensions: { code: 'adapter_error' } },
+              )
+            }
           }),
       }),
       agentTask: field.field({
@@ -1528,6 +1606,16 @@ function normalizeAgentDialogsLimit(raw: number | null | undefined): number {
     return 50
   }
   return Math.min(Math.max(Math.trunc(raw), 1), 200)
+}
+
+/** Ограничивает число сообщений истории диалога: по умолчанию 100, максимум 500. */
+function normalizeAgentDialogMessagesLimit(
+  raw: number | null | undefined,
+): number {
+  if (raw === undefined || raw === null) {
+    return 100
+  }
+  return Math.min(Math.max(Math.trunc(raw), 1), 500)
 }
 
 /** Не даёт запрашивать модели, если каталог провайдеров не подключён к схеме. */

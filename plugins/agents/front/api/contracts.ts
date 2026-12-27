@@ -66,6 +66,31 @@ export interface AgentSummary {
   readonly updatedAt: string
 }
 
+/** Краткое описание диалога агента из списка тредов Codex. */
+export interface AgentDialogSummary {
+  readonly id: string
+  /** Название треда, если оно задано в Codex. */
+  readonly title: string | null
+  readonly preview: string
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
+/** Роль автора сообщения в истории диалога агента. */
+export type AgentDialogMessageRole = 'user' | 'assistant'
+
+/** Сообщение истории диалога агента. */
+export interface AgentDialogMessage {
+  readonly role: AgentDialogMessageRole
+  readonly text: string
+  readonly createdAt: string
+}
+
+/** Диалог агента вместе с историей сообщений. */
+export interface AgentDialog extends AgentDialogSummary {
+  readonly messages: readonly AgentDialogMessage[]
+}
+
 /** Переиспользуемая конфигурация Codex вместе с содержимым config.toml. */
 export interface AgentConfiguration {
   readonly id: string

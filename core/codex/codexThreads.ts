@@ -115,13 +115,188 @@ export function selectAgentDialogs(
   agentId: string,
   limit?: number,
 ): readonly CoreCodexThreadSummary[] {
-  const originator = codexAgentOriginator(agentId)
   const selected = threads
-    .filter(
-      (thread) =>
-        thread.originator === originator && thread.parentThreadId === null,
-    )
+    .filter((thread) => isAgentDialogThread(thread, agentId))
     .sort(compareDialogs)
 
   return limit === undefined ? selected : selected.slice(0, Math.max(0, limit))
+}
+
+/** Роль автора сообщения в истории диалога агента. */
+export type CoreCodexThreadMessageRole = 'user' | 'assistant'
+
+/** Сообщение переписки в треде Codex для истории диалога агента. */
+export interface CoreCodexThreadMessage {
+  readonly role: CoreCodexThreadMessageRole
+  readonly text: string
+  readonly createdAt: string
+}
+
+/** Тред Codex: сводка для списка диалогов и сообщения переписки. */
+export interface CoreCodexThreadDetails {
+  readonly thread: CoreCodexThreadSummary
+  readonly messages: readonly CoreCodexThreadMessage[]
+}
+
+/** Переводит unix-миллисекунды Codex в ISO-строку; null — значение некорректно. */
+function unixMillisecondsToIso(value: unknown): string | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return null
+  }
+  return new Date(value).toISOString()
+}
+
+/** Собирает текст пользовательского сообщения из текстовых частей `UserInput`. */
+function userMessageText(item: Record<string, unknown>): string | null {
+  if (!Array.isArray(item.content)) {
+    return null
+  }
+  const parts: string[] = []
+  for (const part of item.content) {
+    if (
+      isRecord(part) &&
+      part.type === 'text' &&
+      typeof part.text === 'string'
+    ) {
+      parts.push(part.text)
+    }
+  }
+  const text = parts.join('\n')
+  return text.trim().length === 0 ? null : text
+}
+
+/** Возвращает текст сообщения ассистента; пустой текст пропускается. */
+function agentMessageText(item: Record<string, unknown>): string | null {
+  if (typeof item.text !== 'string' || item.text.trim().length === 0) {
+    return null
+  }
+  return item.text
+}
+
+/** Возвращает время хода в ISO из unix-секунд; null — меток хода нет. */
+function turnCreatedAt(turn: Record<string, unknown>): string | null {
+  return unixSecondsToIso(turn.startedAt) ?? unixSecondsToIso(turn.completedAt)
+}
+
+/** Возвращает время элемента треда: метки элемента, затем хода, затем общий fallback. */
+function itemCreatedAt(
+  item: Record<string, unknown>,
+  turnTime: string | null,
+  fallbackCreatedAt: string,
+): string {
+  return (
+    unixMillisecondsToIso(item.startedAtMs) ??
+    unixMillisecondsToIso(item.completedAtMs) ??
+    turnTime ??
+    fallbackCreatedAt
+  )
+}
+
+/** Разбирает ход Codex в сообщения переписки: инструменты и reasoning не включаются. */
+function mapTurnMessages(
+  turn: unknown,
+  fallbackCreatedAt: string,
+): CoreCodexThreadMessage[] {
+  if (!isRecord(turn) || !Array.isArray(turn.items)) {
+    return []
+  }
+  const turnTime = turnCreatedAt(turn)
+  const messages: CoreCodexThreadMessage[] = []
+  for (const item of turn.items) {
+    if (!isRecord(item)) {
+      continue
+    }
+    if (item.type === 'userMessage') {
+      const text = userMessageText(item)
+      if (text !== null) {
+        messages.push({
+          role: 'user',
+          text,
+          createdAt: itemCreatedAt(item, turnTime, fallbackCreatedAt),
+        })
+      }
+      continue
+    }
+    if (item.type === 'agentMessage') {
+      const text = agentMessageText(item)
+      if (text !== null) {
+        messages.push({
+          role: 'assistant',
+          text,
+          createdAt: itemCreatedAt(item, turnTime, fallbackCreatedAt),
+        })
+      }
+    }
+  }
+  return messages
+}
+
+/** Сортирует сообщения по времени по возрастанию, сохраняя порядок Codex при равенстве. */
+function sortMessages(
+  messages: CoreCodexThreadMessage[],
+): CoreCodexThreadMessage[] {
+  return messages.sort((left, right) => {
+    if (left.createdAt === right.createdAt) {
+      return 0
+    }
+    return left.createdAt < right.createdAt ? -1 : 1
+  })
+}
+
+/** Разбирает ходы треда Codex в сообщения переписки по времени по возрастанию. */
+export function mapCoreCodexThreadMessages(
+  turns: unknown,
+  fallbackCreatedAt: string,
+): readonly CoreCodexThreadMessage[] {
+  if (!Array.isArray(turns)) {
+    return []
+  }
+  const messages = turns.flatMap((turn) =>
+    mapTurnMessages(turn, fallbackCreatedAt),
+  )
+
+  return sortMessages(messages)
+}
+
+/** Разбирает ответ Codex `thread/read` в метаданные треда и сообщения переписки. */
+export function mapCoreCodexThreadRead(
+  result: unknown,
+): CoreCodexThreadDetails {
+  if (!isRecord(result) || !isRecord(result.thread)) {
+    throw new Error('Ответ Codex на thread/read не содержит объекта thread')
+  }
+  const thread = mapThread(result.thread)
+  if (thread === null) {
+    throw new Error('Ответ Codex на thread/read содержит некорректный тред')
+  }
+  return {
+    thread,
+    messages: mapCoreCodexThreadMessages(result.thread.turns, thread.updatedAt),
+  }
+}
+
+/** Проверяет, что тред принадлежит агенту: его originator и не субагентское ответвление. */
+export function isAgentDialogThread(
+  thread: CoreCodexThreadSummary,
+  agentId: string,
+): boolean {
+  return (
+    thread.originator === codexAgentOriginator(agentId) &&
+    thread.parentThreadId === null
+  )
+}
+
+/**
+ * Оставляет последние `limit` сообщений переписки, сохраняя порядок по времени
+ * по возрастанию; без лимита возвращаются все сообщения.
+ */
+export function selectCoreCodexThreadMessages(
+  messages: readonly CoreCodexThreadMessage[],
+  limit?: number,
+): readonly CoreCodexThreadMessage[] {
+  if (limit === undefined) {
+    return messages
+  }
+  const count = Math.max(0, Math.trunc(limit))
+  return count === 0 ? [] : messages.slice(-count)
 }

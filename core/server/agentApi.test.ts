@@ -284,6 +284,36 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     send({ id: message.id, result: { data, nextCursor: null } })
     return
   }
+  if (message.method === 'thread/read') {
+    const fs = require('node:fs')
+    const path = require('node:path')
+    const threadId = message.params.threadId
+    const errorsFile = path.join(process.cwd(), 'thread-read-errors.json')
+    const errors = fs.existsSync(errorsFile)
+      ? JSON.parse(fs.readFileSync(errorsFile, 'utf8'))
+      : []
+    if (errors.includes(threadId)) {
+      send({
+        id: message.id,
+        error: { code: -32603, message: 'Внутренняя ошибка Codex' },
+      })
+      return
+    }
+    const historyFile = path.join(process.cwd(), 'thread-history.json')
+    const threads = fs.existsSync(historyFile)
+      ? JSON.parse(fs.readFileSync(historyFile, 'utf8'))
+      : {}
+    const thread = threads[threadId]
+    if (thread === undefined) {
+      send({
+        id: message.id,
+        error: { code: -32600, message: 'thread not loaded: ' + threadId },
+      })
+      return
+    }
+    send({ id: message.id, result: { thread } })
+    return
+  }
   if (message.method === 'turn/interrupt') {
     send({ id: message.id, result: {} })
   }
@@ -1851,4 +1881,270 @@ describe('GraphQL API агентов', () => {
       await rm(root, { recursive: true, force: true })
     }
   })
+})
+
+it('agentDialog отдаёт историю треда агента и последние сообщения по limit', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-dialog-'))
+  const binary = await createFakeCodex(root)
+  const server = await createCoreServer({
+    port: 0,
+    pluginsRoot: root,
+    watchPlugins: false,
+    dataDir: join(root, 'data'),
+    rootDirectory: root,
+    database: createInMemoryDatabase(),
+    codex: { binary },
+  })
+
+  const endpoint = `${server.url}/api/graphql`
+  try {
+    const agentId = await createTestAgent(endpoint)
+
+    await writeFile(
+      join(root, 'thread-history.json'),
+      JSON.stringify({
+        'dialog-new': {
+          id: 'dialog-new',
+          name: 'Новый диалог',
+          preview: 'Привет',
+          createdAt: 1_766_800_000,
+          updatedAt: 1_766_800_300,
+          originator: `local-ai-core:${agentId}`,
+          parentThreadId: null,
+          turns: [
+            {
+              id: 'turn-1',
+              startedAt: 1_766_800_100,
+              completedAt: 1_766_800_200,
+              items: [
+                {
+                  id: 'u1',
+                  type: 'userMessage',
+                  content: [{ type: 'text', text: 'Привет' }],
+                  startedAtMs: 1_766_800_100_000,
+                },
+                { id: 'r1', type: 'reasoning', summary: ['думаю'] },
+                {
+                  id: 'a1',
+                  type: 'agentMessage',
+                  text: 'Здравствуйте',
+                  startedAtMs: 1_766_800_200_000,
+                },
+              ],
+            },
+            {
+              id: 'turn-2',
+              startedAt: 1_766_800_250,
+              items: [
+                {
+                  id: 'u2',
+                  type: 'userMessage',
+                  content: [{ type: 'text', text: 'Как дела?' }],
+                },
+                { id: 'a2', type: 'agentMessage', text: 'Отлично' },
+              ],
+            },
+          ],
+        },
+      }),
+      'utf8',
+    )
+
+    const dialog = await queryGraphql<{
+      readonly agentDialog: {
+        readonly id: string
+        readonly title: string | null
+        readonly createdAt: string
+        readonly updatedAt: string
+        readonly messages: ReadonlyArray<{
+          readonly role: string
+          readonly text: string
+          readonly createdAt: string
+        }>
+      }
+    }>(
+      endpoint,
+      `query($agentId: String!, $dialogId: String!) {
+          agentDialog(agentId: $agentId, dialogId: $dialogId) {
+            id
+            title
+            createdAt
+            updatedAt
+            messages { role text createdAt }
+          }
+        }`,
+      { agentId, dialogId: 'dialog-new' },
+    )
+
+    expect(dialog.agentDialog).toEqual({
+      id: 'dialog-new',
+      title: 'Новый диалог',
+      createdAt: new Date(1_766_800_000_000).toISOString(),
+      updatedAt: new Date(1_766_800_300_000).toISOString(),
+      messages: [
+        {
+          role: 'user',
+          text: 'Привет',
+          createdAt: new Date(1_766_800_100_000).toISOString(),
+        },
+        {
+          role: 'assistant',
+          text: 'Здравствуйте',
+          createdAt: new Date(1_766_800_200_000).toISOString(),
+        },
+        {
+          role: 'user',
+          text: 'Как дела?',
+          createdAt: new Date(1_766_800_250_000).toISOString(),
+        },
+        {
+          role: 'assistant',
+          text: 'Отлично',
+          createdAt: new Date(1_766_800_250_000).toISOString(),
+        },
+      ],
+    })
+
+    const limited = await queryGraphql<{
+      readonly agentDialog: {
+        readonly messages: ReadonlyArray<{ readonly text: string }>
+      }
+    }>(
+      endpoint,
+      `query($agentId: String!, $dialogId: String!) {
+          agentDialog(agentId: $agentId, dialogId: $dialogId, limit: 2) {
+            messages { text }
+          }
+        }`,
+      { agentId, dialogId: 'dialog-new' },
+    )
+
+    expect(limited.agentDialog.messages.map((message) => message.text)).toEqual(
+      ['Как дела?', 'Отлично'],
+    )
+  } finally {
+    await server.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('agentDialog отдаёт not_found для чужого и несуществующего диалога, agent и adapter_error для сбоя Codex', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-dialog-'))
+  const binary = await createFakeCodex(root)
+  const server = await createCoreServer({
+    port: 0,
+    pluginsRoot: root,
+    watchPlugins: false,
+    dataDir: join(root, 'data'),
+    rootDirectory: root,
+    database: createInMemoryDatabase(),
+    codex: { binary },
+  })
+
+  const endpoint = `${server.url}/api/graphql`
+  try {
+    const agentId = await createTestAgent(endpoint)
+    const thread = {
+      name: 'Диалог',
+      preview: 'Привет',
+      createdAt: 1_766_800_000,
+      updatedAt: 1_766_800_300,
+      turns: [],
+    }
+
+    await writeFile(
+      join(root, 'thread-history.json'),
+      JSON.stringify({
+        'dialog-foreign': {
+          ...thread,
+          id: 'dialog-foreign',
+          originator: 'local-ai-core:another-agent',
+          parentThreadId: null,
+        },
+        'dialog-sub': {
+          ...thread,
+          id: 'dialog-sub',
+          originator: `local-ai-core:${agentId}`,
+          parentThreadId: 'dialog-foreign',
+        },
+        'dialog-broken': {
+          ...thread,
+          id: 'dialog-broken',
+          originator: `local-ai-core:${agentId}`,
+          parentThreadId: null,
+        },
+      }),
+      'utf8',
+    )
+    await writeFile(
+      join(root, 'thread-read-errors.json'),
+      JSON.stringify(['dialog-broken']),
+      'utf8',
+    )
+
+    const foreign = await requestGraphql<unknown>(
+      endpoint,
+      `query($agentId: String!) {
+          agentDialog(agentId: $agentId, dialogId: "dialog-foreign") { id }
+        }`,
+      { agentId },
+    )
+
+    expect(foreign.errors?.[0]).toMatchObject({
+      message: 'Диалог dialog-foreign не найден',
+      extensions: { code: 'not_found' },
+    })
+
+    const sub = await requestGraphql<unknown>(
+      endpoint,
+      `query($agentId: String!) {
+          agentDialog(agentId: $agentId, dialogId: "dialog-sub") { id }
+        }`,
+      { agentId },
+    )
+
+    expect(sub.errors?.[0]).toMatchObject({
+      message: 'Диалог dialog-sub не найден',
+      extensions: { code: 'not_found' },
+    })
+
+    const missingDialog = await requestGraphql<unknown>(
+      endpoint,
+      `query($agentId: String!) {
+          agentDialog(agentId: $agentId, dialogId: "dialog-missing") { id }
+        }`,
+      { agentId },
+    )
+
+    expect(missingDialog.errors?.[0]).toMatchObject({
+      message: 'Диалог dialog-missing не найден',
+      extensions: { code: 'not_found' },
+    })
+
+    const missingAgent = await requestGraphql<unknown>(
+      endpoint,
+      `{ agentDialog(agentId: "no-such-agent", dialogId: "dialog-sub") { id } }`,
+    )
+
+    expect(missingAgent.errors?.[0]).toMatchObject({
+      message: 'Агент no-such-agent не найден',
+      extensions: { code: 'not_found' },
+    })
+
+    const broken = await requestGraphql<unknown>(
+      endpoint,
+      `query($agentId: String!) {
+          agentDialog(agentId: $agentId, dialogId: "dialog-broken") { id }
+        }`,
+      { agentId },
+    )
+
+    expect(broken.errors?.[0]).toMatchObject({
+      message: 'Не удалось получить диалог агента: Внутренняя ошибка Codex',
+      extensions: { code: 'adapter_error' },
+    })
+  } finally {
+    await server.close()
+    await rm(root, { recursive: true, force: true })
+  }
 })

@@ -1,4 +1,4 @@
-import { Send, Settings2, Square } from 'lucide-react'
+import { Send, Square } from 'lucide-react'
 import type React from 'react'
 import type { ChangeEvent, KeyboardEvent } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -9,28 +9,33 @@ import { TokenUsage } from '../../TokenUsage'
 import { useAgentChat } from '../hooks/useAgentChat'
 import type { MainAgentChatProps } from '../interfaces'
 import { MainAgentTurnView } from '../Turn'
+import { MainAgentAppChatAgentMenu } from './AgentMenu'
 import {
   MainAgentAppChatActionsStyled,
   MainAgentAppChatAgentStyled,
   MainAgentAppChatComposerStyled,
   MainAgentAppChatEmptyStyled,
-  MainAgentAppChatFolderStyled,
   MainAgentAppChatHeaderStyled,
+  MainAgentAppChatHistoryErrorStyled,
+  MainAgentAppChatHistoryErrorTextStyled,
   MainAgentAppChatInputStyled,
   MainAgentAppChatMessagesStyled,
   MainAgentAppChatNameStyled,
-  MainAgentAppChatProviderIdStyled,
+  MainAgentAppChatStateStyled,
   MainAgentAppChatStyled,
 } from './index.styles'
 
 /** Отображает окно прямого диалога с конкретным агентом через HTTP-поток. */
 export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
   agent,
-  onOpenAgents,
+  sessionId,
 }) => {
-  const { turns, isStreaming, context, send, stop } = useAgentChat(agent.id)
+  const { turns, isStreaming, context, history, retryHistory, send, stop } =
+    useAgentChat(agent.id, sessionId)
+
   const [input, setInput] = useState('')
   const messagesRef = useRef<HTMLDivElement>(null)
+  const hasDialog = sessionId !== undefined && sessionId.trim().length > 0
 
   useEffect(() => {
     const container = messagesRef.current
@@ -52,13 +57,13 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
   const handleSend = useCallback((): void => {
     const message = input.trim()
 
-    if (message.length === 0 || isStreaming) {
+    if (message.length === 0 || isStreaming || history.status !== 'ready') {
       return
     }
 
     send(message)
     setInput('')
-  }, [input, isStreaming, send])
+  }, [history.status, input, isStreaming, send])
 
   /** Отправляет отдельную команду отмены активного вызова. */
   const handleStop = useCallback((): void => {
@@ -76,30 +81,19 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
     [handleSend],
   )
 
+  const isHistoryReady = history.status === 'ready'
+
   return (
     <MainAgentAppChatStyled>
       <MainAgentAppChatHeaderStyled>
         <MainAgentAppChatAgentStyled>
           <MainAgentAppChatNameStyled>{agent.name}</MainAgentAppChatNameStyled>
-          <MainAgentAppChatFolderStyled>
-            Конфигурация: {agent.configName}
-          </MainAgentAppChatFolderStyled>
-          <MainAgentAppChatProviderIdStyled>
-            {agent.id}
-          </MainAgentAppChatProviderIdStyled>
         </MainAgentAppChatAgentStyled>
         <MainAgentAppChatActionsStyled>
           {context !== undefined ? (
             <TokenUsage content={{ kind: 'context', context }} />
           ) : null}
-          <Button
-            icon={<Settings2 aria-hidden="true" />}
-            onPress={onOpenAgents}
-            size="small"
-            variant="ghost"
-          >
-            Агенты
-          </Button>
+          <MainAgentAppChatAgentMenu agent={agent} />
         </MainAgentAppChatActionsStyled>
       </MainAgentAppChatHeaderStyled>
       <MainAgentAppChatMessagesStyled
@@ -107,18 +101,36 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
         ref={messagesRef}
         role="log"
       >
-        {turns.length === 0 ? (
+        {history.status === 'loading' ? (
+          <MainAgentAppChatStateStyled role="status">
+            Загрузка истории диалога…
+          </MainAgentAppChatStateStyled>
+        ) : null}
+        {history.status === 'error' ? (
+          <MainAgentAppChatHistoryErrorStyled role="alert">
+            <MainAgentAppChatHistoryErrorTextStyled>
+              {history.message}
+            </MainAgentAppChatHistoryErrorTextStyled>
+            <Button onPress={retryHistory} size="small">
+              Повторить
+            </Button>
+          </MainAgentAppChatHistoryErrorStyled>
+        ) : null}
+        {isHistoryReady && turns.length === 0 ? (
           <MainAgentAppChatEmptyStyled>
-            Напишите сообщение. Ответ появится здесь по мере выполнения, а
-            следующий запрос продолжит тот же тред.
+            {hasDialog
+              ? 'В этом диалоге пока нет сообщений. Напишите сообщение — оно продолжит этот тред.'
+              : 'Напишите сообщение. Ответ появится здесь по мере выполнения, а следующий запрос продолжит тот же тред.'}
           </MainAgentAppChatEmptyStyled>
-        ) : (
-          turns.map((turn) => <MainAgentTurnView key={turn.id} turn={turn} />)
-        )}
+        ) : null}
+        {isHistoryReady
+          ? turns.map((turn) => <MainAgentTurnView key={turn.id} turn={turn} />)
+          : null}
       </MainAgentAppChatMessagesStyled>
       <MainAgentAppChatComposerStyled>
         <MainAgentAppChatInputStyled
           aria-label="Сообщение агенту"
+          disabled={!isHistoryReady}
           onChange={handleInputChange}
           onKeyDown={handleKeyDown}
           placeholder="Сообщение агенту… (Enter — отправить)"
@@ -136,7 +148,7 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
         ) : (
           <Button
             icon={<Send aria-hidden="true" />}
-            isDisabled={input.trim().length === 0}
+            isDisabled={!isHistoryReady || input.trim().length === 0}
             onPress={handleSend}
             variant="primary"
           >

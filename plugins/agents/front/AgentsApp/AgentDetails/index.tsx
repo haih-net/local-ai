@@ -4,6 +4,7 @@ import { useCallback } from 'react'
 import { Button } from '@local-ai/ui-kit'
 
 import type { AgentsAppAgentDetailsProps } from '../interfaces'
+import { AgentsAppAgentDetailsDialogs } from './Dialogs'
 import {
   AgentsAppAgentDetailsActionsStyled,
   AgentsAppAgentDetailsHeaderStyled,
@@ -14,19 +15,17 @@ import {
   AgentsAppAgentDetailsValueStyled,
 } from './index.styles'
 
-/** Отображает свойства и выбранную конфигурацию агента. */
+/** Отображает свойства, диалоги и управление выбранным агентом. */
 export const AgentsAppAgentDetails: React.FC<AgentsAppAgentDetailsProps> = ({
   agent,
-  onOpen,
+  dialogsState,
+  onOpenDialog,
+  onNewDialog,
+  onRetryDialogs,
   onOpenConfig,
   onEdit,
   onDelete,
 }) => {
-  /** Открывает окно выбранного агента. */
-  const handleOpen = useCallback((): void => {
-    onOpen(agent.id)
-  }, [agent.id, onOpen])
-
   /** Открывает форму редактирования выбранного агента. */
   const handleEdit = useCallback((): void => {
     onEdit(agent.id)
@@ -50,9 +49,6 @@ export const AgentsAppAgentDetails: React.FC<AgentsAppAgentDetailsProps> = ({
         </AgentsAppAgentDetailsNameStyled>
       </AgentsAppAgentDetailsHeaderStyled>
       <AgentsAppAgentDetailsActionsStyled>
-        <Button onPress={handleOpen} size="small" variant="primary">
-          Открыть
-        </Button>
         <Button onPress={handleEdit} size="small">
           Изменить
         </Button>
@@ -85,6 +81,12 @@ export const AgentsAppAgentDetails: React.FC<AgentsAppAgentDetailsProps> = ({
             : `Заданы (${String(Object.keys(agent.settings ?? {}).length)})`}
         </AgentsAppAgentDetailsValueStyled>
       </AgentsAppAgentDetailsListStyled>
+      <AgentsAppAgentDetailsDialogs
+        dialogsState={dialogsState}
+        onNewDialog={onNewDialog}
+        onOpenDialog={onOpenDialog}
+        onRetry={onRetryDialogs}
+      />
     </AgentsAppAgentDetailsStyled>
   )
 }

@@ -58,9 +58,12 @@ export const useAgentChat = (
   })
 
   const [historyReloadToken, setHistoryReloadToken] = useState(0)
+  const [sessionId, setSessionId] = useState<string | undefined>(undefined)
+  const [debugRequests, setDebugRequestsState] = useState(false)
 
   const conversationIdRef = useRef<string>(createClientId())
   const sessionIdRef = useRef<string | undefined>(undefined)
+  const debugRequestsRef = useRef(false)
   const activeStreamRef = useRef<ActiveStream | undefined>(undefined)
   const isStreamingRef = useRef(false)
   const mountedRef = useRef(true)
@@ -121,9 +124,12 @@ export const useAgentChat = (
         ) {
           const sessionId = readJsonString(event.payload, 'sessionId')
 
-          if (sessionId !== undefined) {
+          if (sessionId !== undefined && sessionId !== sessionIdRef.current) {
             sessionIdRef.current = sessionId
             storeSessionId(input.agentId, sessionId)
+            if (mountedRef.current) {
+              setSessionId(sessionId)
+            }
           }
         }
 
@@ -247,6 +253,10 @@ export const useAgentChat = (
 
     const previous = previousTargetRef.current
     previousTargetRef.current = { agentId, dialogId, newDialogId }
+    const isSameTarget =
+      previous.agentId === agentId &&
+      previous.dialogId?.trim() === dialogId?.trim() &&
+      previous.newDialogId?.trim() === newDialogId?.trim()
 
     /** Сбрасывает окно к пустому диалогу и прерывает локальное чтение потока. */
     const resetChat = (): void => {
@@ -259,9 +269,17 @@ export const useAgentChat = (
       conversationIdRef.current = createClientId()
     }
 
+    /** Сбрасывает локальный флаг отладки при смене агента, диалога или нового диалога. */
+    const resetDebugRequests = (): void => {
+      debugRequestsRef.current = false
+      setDebugRequestsState(false)
+    }
+
     if (agentId === undefined) {
       resetChat()
+      resetDebugRequests()
       sessionIdRef.current = undefined
+      setSessionId(undefined)
       updateHistory({ status: 'ready' })
       return
     }
@@ -274,9 +292,11 @@ export const useAgentChat = (
 
     if (newDialogRequested) {
       resetChat()
+      resetDebugRequests()
       clearStoredSessionId(agentId)
       clearStoredActiveInvocation(agentId)
       sessionIdRef.current = undefined
+      setSessionId(undefined)
       updateHistory({ status: 'ready' })
       return
     }
@@ -285,7 +305,11 @@ export const useAgentChat = (
 
     if (normalizedDialogId !== undefined && normalizedDialogId.length > 0) {
       resetChat()
+      if (!isSameTarget) {
+        resetDebugRequests()
+      }
       sessionIdRef.current = normalizedDialogId
+      setSessionId(normalizedDialogId)
       storeSessionId(agentId, normalizedDialogId)
       updateHistory({ status: 'loading' })
 
@@ -318,7 +342,9 @@ export const useAgentChat = (
     }
 
     resetChat()
+    resetDebugRequests()
     sessionIdRef.current = getStoredSessionId(agentId)
+    setSessionId(sessionIdRef.current)
     updateHistory({ status: 'ready' })
 
     const stored = getStoredActiveInvocation(agentId)
@@ -327,6 +353,7 @@ export const useAgentChat = (
       conversationIdRef.current = stored.conversationId
       if (stored.sessionId !== undefined) {
         sessionIdRef.current = stored.sessionId
+        setSessionId(stored.sessionId)
       }
       setTurns([createMainAgentTurn(stored.turnId, stored.prompt)])
       followInvocation({
@@ -405,6 +432,12 @@ export const useAgentChat = (
       })
   }, [updateTurn])
 
+  /** Переключает локальный флаг отладки запросов в окне диалога. */
+  const setDebugRequests = useCallback((enabled: boolean): void => {
+    debugRequestsRef.current = enabled
+    setDebugRequestsState(enabled)
+  }, [])
+
   /** Запускает сообщение и читает его поток, не связывая жизнь вызова с окном. */
   const send = useCallback(
     (rawMessage: string): void => {
@@ -426,6 +459,7 @@ export const useAgentChat = (
         conversationId,
         message,
         clientRequestId: turnId,
+        debugRequests: debugRequestsRef.current,
         ...(sessionIdRef.current === undefined
           ? {}
           : { sessionId: sessionIdRef.current }),
@@ -452,5 +486,16 @@ export const useAgentChat = (
     [followInvocation, agentId],
   )
 
-  return { history, isStreaming, context, retryHistory, send, stop, turns }
+  return {
+    history,
+    isStreaming,
+    context,
+    debugRequests,
+    retryHistory,
+    send,
+    sessionId,
+    setDebugRequests,
+    stop,
+    turns,
+  }
 }

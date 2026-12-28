@@ -7,6 +7,7 @@ import type {
   AgentDialog,
   AgentDialogMessageRole,
   AgentDialogSummary,
+  AgentInferenceRequest,
   AgentSummary,
   CreateAgentInput,
   UpdateAgentInput,
@@ -86,6 +87,25 @@ const AGENT_DIALOG_QUERY = `query AgentDialog(
       text
       createdAt
     }
+  }
+}`
+
+const AGENT_DIALOG_INFERENCE_REQUESTS_QUERY = `query AgentDialogInferenceRequests(
+  $agentId: String!
+  $dialogId: String!
+  $limit: Int
+) {
+  agentDialogInferenceRequests(
+    agentId: $agentId
+    dialogId: $dialogId
+    limit: $limit
+  ) {
+    id
+    traceId
+    createdAt
+    body
+    turnId
+    attempt
   }
 }`
 
@@ -198,4 +218,30 @@ export async function fetchAgentDialog(
       role: readMessageRole(message.role),
     })),
   }
+}
+
+/** Загружает полные тела запросов диалога, ушедших к модели. */
+export async function fetchAgentDialogInferenceRequests(
+  agentId: string,
+  dialogId: string,
+  limit?: number,
+  signal?: AbortSignal,
+): Promise<readonly AgentInferenceRequest[]> {
+  const data = await requestGraphql<{
+    readonly agentDialogInferenceRequests: readonly AgentInferenceRequest[]
+  }>(
+    AGENT_DIALOG_INFERENCE_REQUESTS_QUERY,
+    {
+      agentId,
+      dialogId,
+      ...(limit === undefined ? {} : { limit }),
+    },
+    signal,
+  )
+
+  return data.agentDialogInferenceRequests.map((request) => ({
+    ...request,
+    turnId: request.turnId ?? null,
+    attempt: request.attempt ?? 1,
+  }))
 }

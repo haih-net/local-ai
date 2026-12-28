@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 
 import type {
   AgentAdapterEvent,
@@ -53,6 +54,8 @@ export interface CoreCodexTurnRequest {
   readonly config?: Readonly<Record<string, CoreCodexConfigValue>>
   /** Откуда брать рабочее окно модели; по умолчанию — встроенный OpenAI. */
   readonly contextWindow?: CoreCodexContextWindowSource
+  /** Включает запись trace-бандлов Codex с полным телом запроса к модели. */
+  readonly debugRequests?: boolean
 }
 
 /** Источник рабочего (usable) окна модели для хода Codex. */
@@ -184,7 +187,8 @@ interface ActiveCodexRun {
 /** Запускает Codex CLI для хода и превращает JSON-RPC в события runtime. */
 export class CoreCodexManager {
   private readonly binary: string
-  private readonly homeDirectory: string
+  /** `CODEX_HOME` конфигурации агента: здесь же лежат trace-бандлы `rollout-traces`. */
+  readonly homeDirectory: string
   private readonly workingDirectory: string
   private readonly maxLineBytes: number
   private readonly maxStderrBytes: number
@@ -1226,12 +1230,21 @@ export class CoreCodexManager {
     return environment
   }
 
-  /** Передаёт Codex окружение процесса, CODEX_HOME и адресата запроса. */
+  /** Передаёт Codex окружение процесса, CODEX_HOME, адресата запроса и отладку запросов. */
   private buildEnvironment(request: CoreCodexTurnRequest): NodeJS.ProcessEnv {
     const environment = this.buildProcessEnvironment(request.agentId)
     const agentName = request.agentName?.trim()
     if (agentName !== undefined && agentName.length > 0) {
       environment.LOCAL_AI_AGENT_NAME = agentName
+    }
+    if (request.debugRequests === true) {
+      environment.CODEX_ROLLOUT_TRACE_ROOT = join(
+        this.homeDirectory,
+        'rollout-traces',
+      )
+    } else {
+      // Отладка выключена: не наследуем переменную из окружения сервера.
+      delete environment.CODEX_ROLLOUT_TRACE_ROOT
     }
     return environment
   }

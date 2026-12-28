@@ -135,6 +135,10 @@ export function buildTurnRequest(
     request.sessionId = input.sessionId
   }
 
+  if (input.debugRequests !== undefined) {
+    request.debugRequests = input.debugRequests
+  }
+
   const agentId = nonEmptyString(input.providerId)
   if (agentId !== undefined) {
     request.agentId = agentId

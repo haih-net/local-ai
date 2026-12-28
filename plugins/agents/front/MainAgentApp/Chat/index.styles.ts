@@ -78,6 +78,17 @@ export const MainAgentAppChatHistoryErrorStyled = styled.div`
   text-align: center;
 `
 
+/** Формирует строку отладки запросов под шапкой диалога. */
+export const MainAgentAppChatDebugBarStyled = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem clamp(0.85rem, 2.5vw, 1.25rem);
+  border-bottom: 1px solid var(--local-ai-color-border);
+  background: var(--local-ai-color-surface);
+`
+
 /** Формирует прокручиваемую область переписки. */
 export const MainAgentAppChatMessagesStyled = styled.div`
   display: flex;

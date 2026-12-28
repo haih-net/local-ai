@@ -91,6 +91,20 @@ export interface AgentDialog extends AgentDialogSummary {
   readonly messages: readonly AgentDialogMessage[]
 }
 
+/** Полное тело одного запроса, ушедшего провайдеру модели, из trace-бандла. */
+export interface AgentInferenceRequest {
+  /** Идентификатор вызова инференса (`inference_call_id`). */
+  readonly id: string
+  readonly traceId: string
+  readonly createdAt: string
+  /** Сырой JSON тела запроса; форматирование выполняет интерфейс. */
+  readonly body: string
+  /** Идентификатор хода Codex, если он известен. */
+  readonly turnId: string | null
+  /** Номер попытки внутри хода, начиная с 1. */
+  readonly attempt: number
+}
+
 /** Переиспользуемая конфигурация Codex вместе с содержимым config.toml. */
 export interface AgentConfiguration {
   readonly id: string
@@ -234,6 +248,8 @@ export interface AgentStreamRequest {
   readonly message: string
   readonly clientRequestId?: string
   readonly sessionId?: string
+  /** Включает запись trace-бандлов запроса к модели на этом ходе. */
+  readonly debugRequests?: boolean
 }
 
 /** Статус сохраняемой задачи агента в контракте runtime. */

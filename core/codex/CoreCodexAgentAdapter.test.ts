@@ -265,6 +265,16 @@ describe('CoreCodexAgentAdapter', () => {
     expect(request.agentId).toBe('agent-1')
   })
 
+  it('передаёт флаг отладки запросов в запрос хода', () => {
+    expect(
+      buildTurnRequest({ ...input, debugRequests: true }, {}).debugRequests,
+    ).toBe(true)
+    expect(
+      buildTurnRequest({ ...input, debugRequests: false }, {}).debugRequests,
+    ).toBe(false)
+    expect(buildTurnRequest(input, {})).not.toHaveProperty('debugRequests')
+  })
+
   it('не передаёт agentId при пустом providerId', () => {
     const request = buildTurnRequest({ ...input, providerId: '' }, {})
     expect(request).not.toHaveProperty('agentId')

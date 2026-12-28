@@ -494,6 +494,9 @@ export class AgentMessageRuntime {
           prompt: command.message,
           ...(sessionId === undefined ? {} : { sessionId }),
           config,
+          ...(command.debugRequests === undefined
+            ? {}
+            : { debugRequests: command.debugRequests }),
         },
         {
           emit: (event) => {
@@ -820,6 +823,7 @@ export class AgentMessageRuntime {
       message: command.message,
       sessionId: this.normalizeSessionId(command.sessionId) ?? null,
       config: command.config ?? {},
+      debugRequests: command.debugRequests ?? null,
     })
   }
 

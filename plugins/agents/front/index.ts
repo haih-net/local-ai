@@ -1,10 +1,11 @@
-import { Bot, ListTodo, Settings2, Users } from 'lucide-react'
+import { Bot, ListTodo, ScrollText, Settings2, Users } from 'lucide-react'
 
 import type { FrontPlugin } from '@local-ai/plugin-contracts/front'
 import { AgentActivityProvider } from './ActivityProvider'
 import { AgentsApp } from './AgentsApp'
 import { ConfigsApp } from './ConfigsApp'
 import { MainAgentApp } from './MainAgentApp'
+import { ModelRequestsApp } from './ModelRequestsApp'
 import { TaskManagerApp } from './TaskManagerApp'
 
 /** Регистрирует провайдер живого потока агентов и приложения рабочего стола. */
@@ -41,6 +42,13 @@ const activateAgents = ({
     icon: Settings2,
     component: ConfigsApp,
   })
+  registerSystemApp({
+    id: 'model-requests',
+    title: 'Запросы к модели',
+    description: 'Полные запросы диалога к модели из trace-бандлов',
+    icon: ScrollText,
+    component: ModelRequestsApp,
+  })
 }
 
 /** Плагин интерфейса агентов: управление, диалог и живой таск-менеджер. */
@@ -53,6 +61,7 @@ export { AgentActivityProvider } from './ActivityProvider'
 export { AgentsApp } from './AgentsApp'
 export { ConfigsApp } from './ConfigsApp'
 export { MainAgentApp } from './MainAgentApp'
+export { ModelRequestsApp } from './ModelRequestsApp'
 export { TaskManagerApp } from './TaskManagerApp'
 export { useAgentActivity } from './useAgentActivity'
 

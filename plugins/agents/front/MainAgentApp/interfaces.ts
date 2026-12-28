@@ -53,10 +53,16 @@ export type MainAgentHistoryState =
 export interface AgentChatController {
   readonly turns: readonly MainAgentTurn[]
   readonly isStreaming: boolean
+  /** Актуальный идентификатор треда, включая созданный первым сообщением. */
+  readonly sessionId?: string
   /** Последний полученный контекст диалога; хранится только в памяти окна. */
   readonly context?: AgentContextView
   /** Состояние загрузки истории выбранного диалога. */
   readonly history: MainAgentHistoryState
+  /** Локальный флаг «Отладка запросов»: действует на ходы, пока включён. */
+  readonly debugRequests: boolean
+  /** Переключает локальный флаг отладки запросов в окне диалога. */
+  readonly setDebugRequests: (enabled: boolean) => void
   /** Повторяет загрузку истории выбранного диалога. */
   readonly retryHistory: () => void
   readonly send: (message: string) => void

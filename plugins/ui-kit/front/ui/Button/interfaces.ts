@@ -9,7 +9,7 @@ export type ButtonSize = 'small' | 'medium' | 'large'
 
 /** Свойства компонента Button. */
 export interface ButtonProps extends Omit<AriaButtonProps, 'children'> {
-  children: ReactNode
+  children?: ReactNode
   icon?: ReactNode
   size?: ButtonSize
   variant?: ButtonVariant

@@ -1,8 +1,9 @@
-import { Send, Square } from 'lucide-react'
+import { ScrollText, Send, Square } from 'lucide-react'
 import type React from 'react'
 import type { ChangeEvent, KeyboardEvent } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { openSystemApp } from '@local-ai/plugin-contracts/front'
 import { Button } from '@local-ai/ui-kit'
 
 import { TokenUsage } from '../../TokenUsage'
@@ -10,10 +11,12 @@ import { useAgentChat } from '../hooks/useAgentChat'
 import type { MainAgentChatProps } from '../interfaces'
 import { MainAgentTurnView } from '../Turn'
 import { MainAgentAppChatAgentMenu } from './AgentMenu'
+import { MainAgentAppChatDebugRequests } from './DebugRequests'
 import {
   MainAgentAppChatActionsStyled,
   MainAgentAppChatAgentStyled,
   MainAgentAppChatComposerStyled,
+  MainAgentAppChatDebugBarStyled,
   MainAgentAppChatEmptyStyled,
   MainAgentAppChatHeaderStyled,
   MainAgentAppChatHistoryErrorStyled,
@@ -31,8 +34,18 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
   sessionId,
   newDialogId,
 }) => {
-  const { turns, isStreaming, context, history, retryHistory, send, stop } =
-    useAgentChat(agent.id, sessionId, newDialogId)
+  const {
+    turns,
+    isStreaming,
+    context,
+    history,
+    debugRequests,
+    retryHistory,
+    send,
+    sessionId: activeSessionId,
+    setDebugRequests,
+    stop,
+  } = useAgentChat(agent.id, sessionId, newDialogId)
 
   const [input, setInput] = useState('')
   const messagesRef = useRef<HTMLDivElement>(null)
@@ -71,6 +84,14 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
     stop()
   }, [stop])
 
+  /** Открывает окно «Запросы к модели» для текущего диалога. */
+  const handleOpenRequestViewer = useCallback((): void => {
+    openSystemApp('model-requests', {
+      agentId: agent.id,
+      ...(activeSessionId === undefined ? {} : { sessionId: activeSessionId }),
+    })
+  }, [activeSessionId, agent.id])
+
   /** Отправляет сообщение по Enter и оставляет Shift+Enter для переноса строки. */
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>): void => {
@@ -97,6 +118,20 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
           <MainAgentAppChatAgentMenu agent={agent} />
         </MainAgentAppChatActionsStyled>
       </MainAgentAppChatHeaderStyled>
+      <MainAgentAppChatDebugBarStyled>
+        <MainAgentAppChatDebugRequests
+          enabled={debugRequests}
+          onToggle={setDebugRequests}
+        />
+        <Button
+          icon={<ScrollText aria-hidden="true" />}
+          onPress={handleOpenRequestViewer}
+          size="small"
+          variant="ghost"
+        >
+          Запрос к модели
+        </Button>
+      </MainAgentAppChatDebugBarStyled>
       <MainAgentAppChatMessagesStyled
         aria-label="Переписка с агентом"
         ref={messagesRef}

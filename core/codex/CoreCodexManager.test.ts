@@ -78,6 +78,7 @@ input.on('line', (line) => {
         polzaApiKey: process.env.POLZA_API_KEY,
         agentId: process.env.LOCAL_AI_AGENT_ID,
         agentName: process.env.LOCAL_AI_AGENT_NAME,
+        rolloutTraceRoot: process.env.CODEX_ROLLOUT_TRACE_ROOT,
         clientInfo: message.params.clientInfo,
       }),
     )
@@ -650,6 +651,67 @@ describe('CoreCodexManager', () => {
 
       expect(processInfo.agentId).toBe('agent-123')
       expect(processInfo.agentName).toBe('Бэкенд-программист')
+      await manager.close()
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
+  })
+
+  it('включает CODEX_ROLLOUT_TRACE_ROOT при debugRequests и убирает его из окружения при выключенном', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary, {
+        CODEX_ROLLOUT_TRACE_ROOT: '/server/rollout-traces',
+      })
+
+      await manager.start()
+
+      const enabled = manager.startTurn(
+        { turnId: 'turn', prompt: 'OK', debugRequests: true },
+        () => undefined,
+      )
+
+      expect(await enabled.completion).toEqual({
+        status: 'succeeded',
+        result: 'Ответ Codex',
+      })
+      const enabledInfo = JSON.parse(
+        await readFile(join(fixture.directory, 'process.json'), 'utf8'),
+      ) as { readonly rolloutTraceRoot?: string }
+
+      expect(enabledInfo.rolloutTraceRoot).toBe(
+        join(fixture.directory, 'home', 'rollout-traces'),
+      )
+
+      const disabled = manager.startTurn(
+        { turnId: 'turn-2', prompt: 'OK', debugRequests: false },
+        () => undefined,
+      )
+
+      expect(await disabled.completion).toEqual({
+        status: 'succeeded',
+        result: 'Ответ Codex',
+      })
+      const disabledInfo = JSON.parse(
+        await readFile(join(fixture.directory, 'process.json'), 'utf8'),
+      ) as { readonly rolloutTraceRoot?: string }
+
+      expect(disabledInfo.rolloutTraceRoot).toBeUndefined()
+
+      const omitted = manager.startTurn(
+        { turnId: 'turn-3', prompt: 'OK' },
+        () => undefined,
+      )
+
+      expect(await omitted.completion).toEqual({
+        status: 'succeeded',
+        result: 'Ответ Codex',
+      })
+      const omittedInfo = JSON.parse(
+        await readFile(join(fixture.directory, 'process.json'), 'utf8'),
+      ) as { readonly rolloutTraceRoot?: string }
+
+      expect(omittedInfo.rolloutTraceRoot).toBeUndefined()
       await manager.close()
     } finally {
       await rm(fixture.directory, { recursive: true, force: true })

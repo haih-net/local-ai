@@ -1,10 +1,11 @@
-import { Bot, ListTodo, Settings2, Users } from 'lucide-react'
+import { Bot, ListTodo, ScrollText, Settings2, Users } from 'lucide-react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { AgentActivityProvider } from './ActivityProvider'
 import { AgentsApp } from './AgentsApp'
 import { ConfigsApp } from './ConfigsApp'
 import { MainAgentApp } from './MainAgentApp'
+import { ModelRequestsApp } from './ModelRequestsApp'
 import { TaskManagerApp } from './TaskManagerApp'
 import { agentsPlugin } from '.'
 
@@ -51,6 +52,13 @@ describe('agentsPlugin', () => {
       description: 'Переиспользуемые конфигурации Codex: провайдеры и модели',
       icon: Settings2,
       component: ConfigsApp,
+    })
+    expect(registerSystemApp).toHaveBeenNthCalledWith(5, {
+      id: 'model-requests',
+      title: 'Запросы к модели',
+      description: 'Полные запросы диалога к модели из trace-бандлов',
+      icon: ScrollText,
+      component: ModelRequestsApp,
     })
   })
 })

@@ -1,10 +1,19 @@
 // @vitest-environment node
 
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { zstdCompressSync } from 'node:zlib'
 import { createClient } from 'graphql-ws'
 import type { Knex } from 'knex'
 
@@ -219,6 +228,14 @@ function complete(threadId, prompt) {
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const message = JSON.parse(line)
   if (message.method === 'initialize') {
+    const fs = require('node:fs')
+    const path = require('node:path')
+    fs.writeFileSync(
+      path.join(process.cwd(), 'trace-root.json'),
+      JSON.stringify({
+        rolloutTraceRoot: process.env.CODEX_ROLLOUT_TRACE_ROOT || null,
+      }),
+    )
     send({ id: message.id, result: {} })
     return
   }
@@ -323,6 +340,105 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   )
   await chmod(binary, 0o755)
   return binary
+}
+
+/** Кодирует записи шарда payload'ов Codex: u16 len(id) | u64 len(body) | id | body. */
+function encodeTraceShard(
+  records: ReadonlyArray<{ readonly id: string; readonly body: string }>,
+): Buffer {
+  const chunks: Buffer[] = []
+  for (const record of records) {
+    const id = Buffer.from(record.id, 'utf8')
+    const body = Buffer.from(record.body, 'utf8')
+    const header = Buffer.alloc(10)
+    header.writeUInt16LE(id.length, 0)
+    header.writeBigUInt64LE(BigInt(body.length), 2)
+    chunks.push(header, id, body)
+  }
+  return Buffer.concat(chunks)
+}
+
+interface TraceBundleCallFixture {
+  readonly id: string
+  readonly payloadId: string
+  readonly timeMs: number
+  readonly body: string
+  readonly turnId?: string
+}
+
+/** Пишет синтетический trace-бандл Codex в `<homeDirectory>/rollout-traces`. */
+async function writeTraceBundle(
+  homeDirectory: string,
+  options: {
+    readonly traceId: string
+    readonly threadId: string
+    readonly calls: readonly TraceBundleCallFixture[]
+  },
+): Promise<void> {
+  const directory = join(
+    homeDirectory,
+    'rollout-traces',
+    `trace-${options.traceId}-${options.threadId}`,
+  )
+
+  await mkdir(join(directory, 'payloads'), { recursive: true })
+  await writeFile(
+    join(directory, 'manifest.json'),
+    JSON.stringify({
+      schema_version: 3,
+      trace_id: options.traceId,
+      rollout_id: options.threadId,
+      root_thread_id: options.threadId,
+      started_at_unix_ms: options.calls[0]?.timeMs ?? 0,
+      raw_event_log: 'trace.jsonl',
+      payloads_dir: 'payloads',
+    }),
+    'utf8',
+  )
+  const lines = options.calls.map((call, index) =>
+    JSON.stringify({
+      schema_version: 3,
+      seq: index + 1,
+      wall_time_unix_ms: call.timeMs,
+      rollout_id: options.threadId,
+      thread_id: options.threadId,
+      codex_turn_id: call.turnId ?? null,
+      payload: {
+        type: 'inference_started',
+        inference_call_id: call.id,
+        thread_id: options.threadId,
+        codex_turn_id: call.turnId,
+        request_payload: {
+          raw_payload_id: call.payloadId,
+          kind: { type: 'inference_request' },
+          shard: 1,
+        },
+      },
+    }),
+  )
+
+  await writeFile(
+    join(directory, 'trace.jsonl'),
+    `${lines.join('\n')}\n`,
+    'utf8',
+  )
+  await writeFile(
+    join(directory, 'payloads', '000001.zst'),
+    zstdCompressSync(
+      encodeTraceShard(
+        options.calls.map((call) => ({ id: call.payloadId, body: call.body })),
+      ),
+    ),
+  )
+}
+
+/** Читает сохранённый фейковым Codex `CODEX_ROLLOUT_TRACE_ROOT` последнего хода. */
+async function readLastTraceRoot(root: string): Promise<string | null> {
+  const parsed = JSON.parse(
+    await readFile(join(root, 'trace-root.json'), 'utf8'),
+  ) as { readonly rolloutTraceRoot?: string | null }
+
+  return parsed.rolloutTraceRoot ?? null
 }
 
 interface MessageInvocationView {
@@ -2143,6 +2259,404 @@ it('agentDialog отдаёт not_found для чужого и несуществ
       message: 'Не удалось получить диалог агента: Внутренняя ошибка Codex',
       extensions: { code: 'adapter_error' },
     })
+  } finally {
+    await server.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('agentDialogInferenceRequests отдаёт полное тело запроса по диалогу, limit и пустой список', async () => {
+  const root = await mkdtemp(
+    join(tmpdir(), 'local-ai-agent-inference-requests-'),
+  )
+
+  const binary = await createFakeCodex(root)
+  const server = await createCoreServer({
+    port: 0,
+    pluginsRoot: root,
+    watchPlugins: false,
+    dataDir: join(root, 'data'),
+    rootDirectory: root,
+    database: createInMemoryDatabase(),
+    codex: { binary },
+  })
+
+  const endpoint = `${server.url}/api/graphql`
+  try {
+    const agentId = await createTestAgent(endpoint)
+    await writeFile(
+      join(root, 'thread-history.json'),
+      JSON.stringify({
+        'dialog-1': {
+          id: 'dialog-1',
+          name: 'Диалог',
+          preview: 'Привет',
+          createdAt: 1_766_800_000,
+          updatedAt: 1_766_800_300,
+          originator: `local-ai-core:${agentId}`,
+          parentThreadId: null,
+          turns: [],
+        },
+      }),
+      'utf8',
+    )
+    const firstBody = JSON.stringify({
+      model: 'gpt-5',
+      stream: true,
+      input: [{ role: 'user', content: 'Привет' }],
+    })
+
+    const secondBody = JSON.stringify({
+      model: 'gpt-5',
+      stream: true,
+      input: [
+        { role: 'user', content: 'Привет' },
+        { role: 'user', content: 'Ещё' },
+      ],
+    })
+
+    await writeTraceBundle(join(root, '.codex'), {
+      traceId: 'trace-1',
+      threadId: 'dialog-1',
+      calls: [
+        {
+          id: 'call-1',
+          payloadId: 'raw_payload:1',
+          timeMs: 1_766_800_000_000,
+          body: firstBody,
+          turnId: 'turn-1',
+        },
+      ],
+    })
+    await writeTraceBundle(join(root, '.codex'), {
+      traceId: 'trace-2',
+      threadId: 'dialog-1',
+      calls: [
+        {
+          id: 'call-2',
+          payloadId: 'raw_payload:1',
+          timeMs: 1_766_800_001_000,
+          body: secondBody,
+          turnId: 'turn-2',
+        },
+      ],
+    })
+
+    const query = `query($agentId: String!, $limit: Int) {
+      agentDialogInferenceRequests(agentId: $agentId, dialogId: "dialog-1", limit: $limit) {
+        id traceId createdAt body turnId attempt
+      }
+    }`
+
+    const all = await queryGraphql<{
+      readonly agentDialogInferenceRequests: ReadonlyArray<{
+        readonly id: string
+        readonly traceId: string
+        readonly createdAt: string
+        readonly body: string
+        readonly turnId: string | null
+        readonly attempt: number
+      }>
+    }>(endpoint, query, { agentId, limit: null })
+
+    expect(all.agentDialogInferenceRequests).toEqual([
+      {
+        id: 'call-1',
+        traceId: 'trace-1',
+        createdAt: new Date(1_766_800_000_000).toISOString(),
+        body: firstBody,
+        turnId: 'turn-1',
+        attempt: 1,
+      },
+      {
+        id: 'call-2',
+        traceId: 'trace-2',
+        createdAt: new Date(1_766_800_001_000).toISOString(),
+        body: secondBody,
+        turnId: 'turn-2',
+        attempt: 1,
+      },
+    ])
+
+    const limited = await queryGraphql<{
+      readonly agentDialogInferenceRequests: ReadonlyArray<{
+        readonly id: string
+      }>
+    }>(endpoint, query, { agentId, limit: 1 })
+
+    expect(limited.agentDialogInferenceRequests.map((item) => item.id)).toEqual(
+      ['call-2'],
+    )
+
+    await rm(join(root, 'trace-root.json'), { force: true })
+    const empty = await queryGraphql<{
+      readonly agentDialogInferenceRequests: ReadonlyArray<unknown>
+    }>(
+      endpoint,
+      `query($agentId: String!) {
+        agentDialogInferenceRequests(agentId: $agentId, dialogId: "dialog-empty") { id }
+      }`,
+      { agentId },
+    )
+
+    expect(empty.agentDialogInferenceRequests).toEqual([])
+    await expect(stat(join(root, 'trace-root.json'))).rejects.toThrow()
+
+    const missingAgent = await requestGraphql<unknown>(
+      endpoint,
+      `query {
+        agentDialogInferenceRequests(agentId: "no-such-agent", dialogId: "dialog-1") { id }
+      }`,
+    )
+
+    expect(missingAgent.errors?.[0]).toMatchObject({
+      message: 'Агент no-such-agent не найден',
+      extensions: { code: 'not_found' },
+    })
+  } finally {
+    await server.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('agentDialogInferenceRequests пропускает битый payload и отдаёт остальные запросы', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-inference-broken-'))
+  const binary = await createFakeCodex(root)
+  const server = await createCoreServer({
+    port: 0,
+    pluginsRoot: root,
+    watchPlugins: false,
+    dataDir: join(root, 'data'),
+    rootDirectory: root,
+    database: createInMemoryDatabase(),
+    codex: { binary },
+  })
+
+  const endpoint = `${server.url}/api/graphql`
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  try {
+    const agentId = await createTestAgent(endpoint)
+    await writeFile(
+      join(root, 'thread-history.json'),
+      JSON.stringify({
+        'dialog-1': {
+          id: 'dialog-1',
+          name: 'Диалог',
+          preview: 'Привет',
+          createdAt: 1_766_800_000,
+          updatedAt: 1_766_800_300,
+          originator: `local-ai-core:${agentId}`,
+          parentThreadId: null,
+          turns: [],
+        },
+      }),
+      'utf8',
+    )
+    await writeTraceBundle(join(root, '.codex'), {
+      traceId: 'trace-1',
+      threadId: 'dialog-1',
+      calls: [
+        {
+          id: 'call-broken',
+          payloadId: 'raw_payload:1',
+          timeMs: 1_766_800_000_000,
+          body: 'not a json',
+        },
+        {
+          id: 'call-ok',
+          payloadId: 'raw_payload:2',
+          timeMs: 1_766_800_001_000,
+          body: '{"ok":true}',
+        },
+      ],
+    })
+
+    const result = await queryGraphql<{
+      readonly agentDialogInferenceRequests: ReadonlyArray<{
+        readonly id: string
+        readonly body: string
+      }>
+    }>(
+      endpoint,
+      `query($agentId: String!) {
+        agentDialogInferenceRequests(agentId: $agentId, dialogId: "dialog-1") { id body }
+      }`,
+      { agentId },
+    )
+
+    expect(result.agentDialogInferenceRequests).toEqual([
+      { id: 'call-ok', body: '{"ok":true}' },
+    ])
+    expect(warn).toHaveBeenCalled()
+  } finally {
+    warn.mockRestore()
+    await server.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('agentDialogInferenceRequests скрывает запросы чужого, субагентского и несуществующего диалога', async () => {
+  const root = await mkdtemp(
+    join(tmpdir(), 'local-ai-agent-inference-foreign-'),
+  )
+
+  const binary = await createFakeCodex(root)
+  const server = await createCoreServer({
+    port: 0,
+    pluginsRoot: root,
+    watchPlugins: false,
+    dataDir: join(root, 'data'),
+    rootDirectory: root,
+    database: createInMemoryDatabase(),
+    codex: { binary },
+  })
+
+  const endpoint = `${server.url}/api/graphql`
+  try {
+    const agentId = await createTestAgent(endpoint)
+    const otherAgentId = await createAgentOnConfig(endpoint, 'Другой агент')
+    const thread = {
+      name: 'Диалог',
+      preview: 'Привет',
+      createdAt: 1_766_800_000,
+      updatedAt: 1_766_800_300,
+      turns: [],
+    }
+
+    await writeFile(
+      join(root, 'thread-history.json'),
+      JSON.stringify({
+        'dialog-own': {
+          ...thread,
+          id: 'dialog-own',
+          originator: `local-ai-core:${agentId}`,
+          parentThreadId: null,
+        },
+        'dialog-foreign': {
+          ...thread,
+          id: 'dialog-foreign',
+          originator: `local-ai-core:${otherAgentId}`,
+          parentThreadId: null,
+        },
+        'dialog-sub': {
+          ...thread,
+          id: 'dialog-sub',
+          originator: `local-ai-core:${agentId}`,
+          parentThreadId: 'dialog-own',
+        },
+      }),
+      'utf8',
+    )
+
+    const threads = [
+      'dialog-own',
+      'dialog-foreign',
+      'dialog-sub',
+      'dialog-missing',
+    ]
+
+    for (const [index, threadId] of threads.entries()) {
+      await writeTraceBundle(join(root, '.codex'), {
+        traceId: `trace-${index + 1}`,
+        threadId,
+        calls: [
+          {
+            id: `call-${threadId}`,
+            payloadId: 'raw_payload:1',
+            timeMs: 1_766_800_000_000,
+            body: JSON.stringify({ model: 'gpt-5', stream: true }),
+          },
+        ],
+      })
+    }
+
+    const query = (dialogId: string) => `query($agentId: String!) {
+      agentDialogInferenceRequests(agentId: $agentId, dialogId: "${dialogId}") { id }
+    }`
+
+    const own = await queryGraphql<{
+      readonly agentDialogInferenceRequests: ReadonlyArray<{
+        readonly id: string
+      }>
+    }>(endpoint, query('dialog-own'), { agentId })
+
+    expect(own.agentDialogInferenceRequests.map((item) => item.id)).toEqual([
+      'call-dialog-own',
+    ])
+
+    for (const dialogId of ['dialog-foreign', 'dialog-sub', 'dialog-missing']) {
+      const result = await requestGraphql<unknown>(endpoint, query(dialogId), {
+        agentId,
+      })
+
+      expect(result.errors?.[0]).toMatchObject({
+        message: `Диалог ${dialogId} не найден`,
+        extensions: { code: 'not_found' },
+      })
+    }
+  } finally {
+    await server.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('POST /agents/stream передаёт debugRequests из тела в окружение Codex', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-stream-debug-'))
+  const binary = await createFakeCodex(root)
+  const server = await createCoreServer({
+    port: 0,
+    pluginsRoot: root,
+    watchPlugins: false,
+    dataDir: join(root, 'data'),
+    rootDirectory: root,
+    database: createInMemoryDatabase(),
+    codex: {
+      binary,
+      environment: { CODEX_ROLLOUT_TRACE_ROOT: '/server/rollout-traces' },
+    },
+  })
+
+  const endpoint = `${server.url}/api/graphql`
+  const stream = async (
+    body: Record<string, unknown>,
+  ): Promise<{ readonly status: number }> => {
+    const response = await fetch(`${server.url}/agents/stream`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+
+    await response.text()
+    return { status: response.status }
+  }
+
+  try {
+    const agentId = await createTestAgent(endpoint)
+    const traceRoot = join(root, '.codex', 'rollout-traces')
+
+    expect(
+      (await stream({ agentId, message: 'OK', debugRequests: true })).status,
+    ).toBe(200)
+    expect(await readLastTraceRoot(root)).toBe(traceRoot)
+
+    expect((await stream({ agentId, message: 'OK' })).status).toBe(200)
+    expect(await readLastTraceRoot(root)).toBeNull()
+
+    expect(
+      (
+        await stream({
+          agentId,
+          message: 'OK',
+          sessionId: 'api-thread',
+          debugRequests: false,
+        })
+      ).status,
+    ).toBe(200)
+    expect(await readLastTraceRoot(root)).toBeNull()
+
+    expect(
+      (await stream({ agentId, message: 'OK', debugRequests: 'yes' })).status,
+    ).toBe(400)
   } finally {
     await server.close()
     await rm(root, { recursive: true, force: true })

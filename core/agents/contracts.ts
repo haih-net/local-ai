@@ -167,6 +167,8 @@ export interface AgentTurnInput {
   readonly prompt: string
   readonly sessionId?: string
   readonly config: Readonly<Record<string, AgentJsonValue>>
+  /** Включает запись trace-бандлов Codex с полным телом запроса к модели. */
+  readonly debugRequests?: boolean
 }
 
 /** Расход токенов за шаг модели или накопленно за ход. */

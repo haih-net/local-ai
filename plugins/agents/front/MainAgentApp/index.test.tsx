@@ -2,7 +2,11 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { OPEN_SYSTEM_APP_EVENT } from '@local-ai/plugin-contracts/front'
+import type { OpenSystemAppEventDetail } from '@local-ai/plugin-contracts/front'
+
 import { createAgent, fetchAgentDialog, fetchAgents } from '../api/agents'
+
 import {
   createAgentConfig,
   fetchAgentConfigDraft,
@@ -1181,5 +1185,233 @@ describe('MainAgentApp', () => {
 
     expect(screen.queryByText('Контекст')).not.toBeInTheDocument()
     expect(screen.queryByText('Расход хода')).not.toBeInTheDocument()
+  })
+
+  it('включает отладку запросов для ходов, пока включена галочка', async () => {
+    mockedStream.mockImplementation(async (_request, options) => {
+      options.onEvent(
+        createStreamEvent({
+          sequence: 1,
+          type: 'message.completed',
+          payload: { content: 'Готово', sessionId: 'dialog-42' },
+        }),
+      )
+    })
+
+    const user = userEvent.setup()
+    render(
+      <MainAgentApp
+        params={{ agentId: 'agent-main', sessionId: 'dialog-42' }}
+      />,
+    )
+
+    await screen.findByText('Здравствуйте')
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: 'Отладка запросов',
+    })
+
+    expect(checkbox).not.toBeChecked()
+
+    await user.click(checkbox)
+
+    expect(checkbox).toBeChecked()
+
+    await sendMessage(user, 'Первый запрос')
+    await waitFor(() => {
+      expect(mockedStream).toHaveBeenCalledTimes(1)
+    })
+    expect(mockedStream.mock.calls[0]?.[0]).toMatchObject({
+      message: 'Первый запрос',
+      debugRequests: true,
+    })
+
+    await screen.findByText('Готово')
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: 'Остановить' }),
+      ).not.toBeInTheDocument()
+    })
+
+    await user.click(checkbox)
+
+    expect(checkbox).not.toBeChecked()
+
+    await sendMessage(user, 'Второй запрос')
+    await waitFor(() => {
+      expect(mockedStream).toHaveBeenCalledTimes(2)
+    })
+    expect(mockedStream.mock.calls[1]?.[0]).toMatchObject({
+      message: 'Второй запрос',
+      debugRequests: false,
+    })
+  })
+
+  it('сбрасывает отладку запросов при новом диалоге и смене агента', async () => {
+    mockedFetchAgents.mockResolvedValue([mainAgent, localAgent])
+
+    const user = userEvent.setup()
+    const view = render(
+      <MainAgentApp
+        params={{ agentId: 'agent-main', sessionId: 'dialog-42' }}
+      />,
+    )
+
+    await screen.findByText('Здравствуйте')
+    await user.click(screen.getByRole('checkbox', { name: 'Отладка запросов' }))
+    expect(
+      screen.getByRole('checkbox', { name: 'Отладка запросов' }),
+    ).toBeChecked()
+
+    view.rerender(
+      <MainAgentApp
+        params={{ agentId: 'agent-main', newDialogId: 'new-dialog-1' }}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('checkbox', { name: 'Отладка запросов' }),
+      ).not.toBeChecked()
+    })
+
+    await user.click(screen.getByRole('checkbox', { name: 'Отладка запросов' }))
+    expect(
+      screen.getByRole('checkbox', { name: 'Отладка запросов' }),
+    ).toBeChecked()
+
+    view.rerender(<MainAgentApp params={{ agentId: 'agent-local' }} />)
+
+    await screen.findByText('Локальный агент')
+    await waitFor(() => {
+      expect(
+        screen.getByRole('checkbox', { name: 'Отладка запросов' }),
+      ).not.toBeChecked()
+    })
+  })
+
+  it('передаёт локальный флаг отладки с первым сообщением нового диалога', async () => {
+    mockedStream.mockImplementation(async (_request, options) => {
+      options.onEvent(
+        createStreamEvent({
+          sequence: 1,
+          type: 'message.completed',
+          payload: { content: 'Готово', sessionId: 'dialog-new' },
+        }),
+      )
+    })
+
+    const user = userEvent.setup()
+    render(<MainAgentApp />)
+    await screen.findByText('Первый агент')
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: 'Отладка запросов',
+    })
+
+    expect(checkbox).not.toBeChecked()
+
+    await user.click(checkbox)
+
+    expect(checkbox).toBeChecked()
+
+    await sendMessage(user, 'Первый запрос')
+    await waitFor(() => {
+      expect(mockedStream).toHaveBeenCalledTimes(1)
+    })
+    expect(mockedStream.mock.calls[0]?.[0]).toMatchObject({
+      message: 'Первый запрос',
+      debugRequests: true,
+    })
+
+    await screen.findByText('Готово')
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: 'Остановить' }),
+      ).not.toBeInTheDocument()
+    })
+
+    expect(
+      screen.getByRole('checkbox', { name: 'Отладка запросов' }),
+    ).toBeChecked()
+
+    await user.click(screen.getByRole('checkbox', { name: 'Отладка запросов' }))
+    await sendMessage(user, 'Второй запрос')
+    await waitFor(() => {
+      expect(mockedStream).toHaveBeenCalledTimes(2)
+    })
+    expect(mockedStream.mock.calls[1]?.[0]).toMatchObject({
+      message: 'Второй запрос',
+      debugRequests: false,
+      sessionId: 'dialog-new',
+    })
+  })
+
+  it('показывает подсказку об отладке запросов с пояснением о локальном состоянии', async () => {
+    const user = userEvent.setup()
+    render(<MainAgentApp />)
+    await screen.findByText('Первый агент')
+
+    await user.click(
+      screen.getByRole('button', { name: 'Подсказка об отладке запросов' }),
+    )
+
+    const help = screen.getByRole('dialog', {
+      name: 'Подсказка об отладке запросов',
+    })
+
+    expect(help).toHaveTextContent('пока включена галочка')
+    expect(help).toHaveTextContent('Состояние не сохраняется')
+    expect(help).toHaveTextContent('<CODEX_HOME агента>/rollout-traces')
+
+    await user.keyboard('{Escape}')
+
+    expect(
+      screen.queryByRole('dialog', { name: 'Подсказка об отладке запросов' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('открывает окно «Запросы к модели» для открытого диалога', async () => {
+    const openSystemApp = vi.fn(
+      (event: Event) => (event as CustomEvent<OpenSystemAppEventDetail>).detail,
+    )
+
+    window.addEventListener(OPEN_SYSTEM_APP_EVENT, openSystemApp)
+    const user = userEvent.setup()
+    render(
+      <MainAgentApp
+        params={{ agentId: 'agent-main', sessionId: 'dialog-42' }}
+      />,
+    )
+    await screen.findByText('Здравствуйте')
+
+    await user.click(screen.getByRole('button', { name: 'Запрос к модели' }))
+
+    expect(openSystemApp).toHaveBeenCalledTimes(1)
+    expect(openSystemApp.mock.results[0]?.value).toEqual({
+      appId: 'model-requests',
+      params: { agentId: 'agent-main', sessionId: 'dialog-42' },
+    })
+    window.removeEventListener(OPEN_SYSTEM_APP_EVENT, openSystemApp)
+  })
+
+  it('открывает окно «Запросы к модели» для нового диалога без sessionId', async () => {
+    const openSystemApp = vi.fn(
+      (event: Event) => (event as CustomEvent<OpenSystemAppEventDetail>).detail,
+    )
+
+    window.addEventListener(OPEN_SYSTEM_APP_EVENT, openSystemApp)
+    const user = userEvent.setup()
+    render(<MainAgentApp />)
+    await screen.findByText('Первый агент')
+
+    await user.click(screen.getByRole('button', { name: 'Запрос к модели' }))
+
+    expect(openSystemApp).toHaveBeenCalledTimes(1)
+    expect(openSystemApp.mock.results[0]?.value).toEqual({
+      appId: 'model-requests',
+      params: { agentId: 'agent-main' },
+    })
+    window.removeEventListener(OPEN_SYSTEM_APP_EVENT, openSystemApp)
   })
 })

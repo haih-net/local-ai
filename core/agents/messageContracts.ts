@@ -14,6 +14,8 @@ export interface SendAgentMessageCommand {
   readonly conversationId?: string
   readonly sessionId?: string
   readonly config?: Readonly<Record<string, AgentJsonValue>>
+  /** Явное включение отладки запросов к модели на этот ход. */
+  readonly debugRequests?: boolean
 }
 
 /** Состояние вызова прямого сообщения, который живёт в процессе сервера. */

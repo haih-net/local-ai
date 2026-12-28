@@ -18,6 +18,11 @@ import {
   type CoreCodexThreadMessage,
   type CoreCodexThreadSummary,
 } from '../codex/codexThreads'
+import {
+  hasRolloutTraceBundles,
+  readRolloutTraceRequests,
+  type CoreCodexInferenceRequest,
+} from '../codex/rolloutTraces'
 import type {
   AgentProviderModel,
   AgentProviderModelCatalog,
@@ -356,6 +361,10 @@ export const createCoreSchema = ({
   const agentDialogRef = builder.objectRef<AgentDialogView>('AgentDialog')
   const agentDialogMessageRef =
     builder.objectRef<CoreCodexThreadMessage>('AgentDialogMessage')
+
+  const agentInferenceRequestRef = builder.objectRef<CoreCodexInferenceRequest>(
+    'AgentInferenceRequest',
+  )
 
   const agentConfigurationRef =
     builder.objectRef<AgentConfigurationView>('AgentConfiguration')
@@ -722,6 +731,20 @@ export const createCoreSchema = ({
     }),
   })
 
+  agentInferenceRequestRef.implement({
+    fields: (field) => ({
+      attempt: field.int({ resolve: (request) => request.attempt }),
+      body: field.string({ resolve: (request) => request.body }),
+      createdAt: field.string({ resolve: (request) => request.createdAt }),
+      id: field.string({ resolve: (request) => request.id }),
+      traceId: field.string({ resolve: (request) => request.traceId }),
+      turnId: field.string({
+        nullable: true,
+        resolve: (request) => request.turnId ?? null,
+      }),
+    }),
+  })
+
   agentDialogRef.implement({
     fields: (field) => ({
       createdAt: field.string({ resolve: (dialog) => dialog.createdAt }),
@@ -989,6 +1012,77 @@ export const createCoreSchema = ({
               }
               throw new GraphQLError(
                 `Не удалось получить диалог агента: ${error instanceof Error ? error.message : String(error)}`,
+                { extensions: { code: 'adapter_error' } },
+              )
+            }
+          }),
+      }),
+      agentDialogInferenceRequests: field.field({
+        type: [agentInferenceRequestRef],
+        args: {
+          agentId: field.arg({ type: 'String', required: true }),
+          dialogId: field.arg({ type: 'String', required: true }),
+          limit: field.arg({ type: 'Int' }),
+        },
+        resolve: (_parent, args) =>
+          executeAgentCommand(async () => {
+            const service = requireAgentService(agentService)
+            const agent = await service.get(args.agentId)
+            if (agent === undefined) {
+              throw new GraphQLError(`Агент ${args.agentId} не найден`, {
+                extensions: { code: 'not_found' },
+              })
+            }
+            const manager = requireAgentProviderPool(
+              agentProviderPool,
+            ).managerFor(agent.id)
+
+            if (manager === undefined) {
+              throw new GraphQLError(
+                `Не удалось получить запросы к модели: провайдер Codex для агента ${agent.id} не настроен`,
+                { extensions: { code: 'adapter_error' } },
+              )
+            }
+            if (
+              !(await hasRolloutTraceBundles({
+                homeDirectory: manager.homeDirectory,
+                threadId: args.dialogId,
+              }))
+            ) {
+              return []
+            }
+
+            try {
+              // Бандлы лежат в общем CODEX_HOME конфигурации, поэтому
+              // принадлежность треда агенту проверяется до отдачи тел запросов.
+              await manager.readThread({
+                agentId: agent.id,
+                threadId: args.dialogId,
+                limit: 0,
+              })
+            } catch (error) {
+              if (error instanceof CoreCodexThreadNotFoundError) {
+                throw new GraphQLError(`Диалог ${args.dialogId} не найден`, {
+                  extensions: { code: 'not_found' },
+                })
+              }
+              throw new GraphQLError(
+                `Не удалось прочитать запросы к модели: ${error instanceof Error ? error.message : String(error)}`,
+                { extensions: { code: 'adapter_error' } },
+              )
+            }
+
+            try {
+              return await readRolloutTraceRequests({
+                homeDirectory: manager.homeDirectory,
+                threadId: args.dialogId,
+                ...(args.limit === undefined || args.limit === null
+                  ? {}
+                  : { limit: args.limit }),
+              })
+            } catch (error) {
+              throw new GraphQLError(
+                `Не удалось прочитать запросы к модели: ${error instanceof Error ? error.message : String(error)}`,
                 { extensions: { code: 'adapter_error' } },
               )
             }

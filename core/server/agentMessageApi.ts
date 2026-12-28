@@ -47,6 +47,12 @@ function parseMessageBody(
   ) {
     return undefined
   }
+  if (
+    body.debugRequests !== undefined &&
+    typeof body.debugRequests !== 'boolean'
+  ) {
+    return undefined
+  }
 
   return {
     agentId: body.agentId,
@@ -63,6 +69,9 @@ function parseMessageBody(
       : {
           config: body.config as Readonly<Record<string, AgentJsonValue>>,
         }),
+    ...(body.debugRequests === undefined
+      ? {}
+      : { debugRequests: body.debugRequests }),
   }
 }
 

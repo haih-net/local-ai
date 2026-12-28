@@ -26,7 +26,9 @@ import {
 } from '../agents/ProviderModelService'
 import { getProviderCatalog } from '../agents/providerCatalog'
 import { FileAgentTaskStore, MemoryAgentTaskStore } from '../agents/TaskStore'
+import { resolveConfigurationPaths } from '../agents/agentPaths'
 import { CoreCodexAgentAdapter } from '../codex/CoreCodexAgentAdapter'
+import { startRolloutTraceRetention } from '../codex/rolloutTraceRetention'
 import {
   createAgentInvocationStreamHandler,
   createAgentMessageStreamHandler,
@@ -154,6 +156,14 @@ export const createCoreServer = async (
     activity: activityBus,
   })
 
+  const stopRolloutTraceRetention = startRolloutTraceRetention({
+    listHomeDirectories: async () =>
+      (await agentConfigService.list()).map(
+        (configuration) =>
+          resolveConfigurationPaths(rootDirectory, configuration).home,
+      ),
+  })
+
   const unsubscribeTaskActivity = agentRuntime.subscribeToEvents((event) => {
     const task = agentRuntime.getTask(event.taskId)
     activityBus.publish({
@@ -217,6 +227,7 @@ export const createCoreServer = async (
       {
         serverWillStart: async () => ({
           drainServer: async () => {
+            stopRolloutTraceRetention()
             unsubscribeTaskActivity()
             await messageRuntime.close()
             await agentRuntime.close()

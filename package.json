@@ -22,7 +22,6 @@
     "db:make": "tsx scripts/database.mjs make",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
-    "tasks": "node scripts/tasks.mjs",
     "test:codex-integration": "LOCAL_AI_CODEX_INTEGRATION=1 vitest run core/codex/CoreCodexManager.integration.test.ts"
   },
   "dependencies": {

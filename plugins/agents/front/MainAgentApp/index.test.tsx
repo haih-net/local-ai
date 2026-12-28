@@ -381,7 +381,7 @@ describe('MainAgentApp', () => {
     ).toBeInTheDocument()
   })
 
-  it('начинает новый тред после сброса активного диалога кнопкой «Новый диалог»', async () => {
+  it('начинает новый тред по запросу нового диалога и забывает активный тред', async () => {
     mockedStream.mockImplementation(async (_request, options) => {
       options.onEvent(
         createStreamEvent({
@@ -404,14 +404,29 @@ describe('MainAgentApp', () => {
       window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
     ).toBe('dialog-42')
 
-    window.localStorage.removeItem('local-ai-agent:agent-main:session-id')
-    view.rerender(<MainAgentApp params={{ agentId: 'agent-main' }} />)
+    storeActiveInvocation('agent-main', {
+      turnId: 'turn-old',
+      agentId: 'agent-main',
+      conversationId: 'conversation-old',
+      prompt: 'Старый вопрос',
+      sessionId: 'dialog-42',
+    })
+    view.rerender(
+      <MainAgentApp
+        params={{ agentId: 'agent-main', newDialogId: 'new-dialog-1' }}
+      />,
+    )
 
     await waitFor(() => {
       expect(screen.queryByText('Здравствуйте')).not.toBeInTheDocument()
     })
     expect(
       window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
+    ).toBeNull()
+    expect(
+      window.localStorage.getItem(
+        'local-ai-agent:agent-main:active-invocation',
+      ),
     ).toBeNull()
 
     await sendMessage(user, 'Новый тред')
@@ -423,6 +438,90 @@ describe('MainAgentApp', () => {
       message: 'Новый тред',
     })
     expect(mockedStream.mock.calls[0]?.[0]?.sessionId).toBeUndefined()
+  })
+
+  it('повторный «Новый диалог» после сообщения начинает новый тред', async () => {
+    mockedStream
+      .mockImplementationOnce(async (_request, options) => {
+        options.onEvent(
+          createStreamEvent({
+            sequence: 1,
+            type: 'message.completed',
+            payload: {
+              content: 'Ответ в старом треде',
+              sessionId: 'dialog-42',
+            },
+          }),
+        )
+      })
+      .mockImplementationOnce(async (_request, options) => {
+        options.onEvent(
+          createStreamEvent({
+            sequence: 1,
+            type: 'session.changed',
+            payload: { sessionId: 'dialog-new-1' },
+          }),
+        )
+        options.onEvent(
+          createStreamEvent({
+            sequence: 2,
+            type: 'message.completed',
+            payload: {
+              content: 'Ответ в новом треде',
+              sessionId: 'dialog-new-1',
+            },
+          }),
+        )
+      })
+
+    const user = userEvent.setup()
+    const view = render(
+      <MainAgentApp
+        params={{ agentId: 'agent-main', sessionId: 'dialog-42' }}
+      />,
+    )
+
+    expect(await screen.findByText('Здравствуйте')).toBeInTheDocument()
+
+    await sendMessage(user, 'Первое сообщение')
+    await waitFor(() => {
+      expect(mockedStream).toHaveBeenCalledTimes(1)
+    })
+    await screen.findByText('Ответ в старом треде')
+
+    view.rerender(
+      <MainAgentApp
+        params={{ agentId: 'agent-main', newDialogId: 'new-dialog-1' }}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.queryByText('Ответ в старом треде')).not.toBeInTheDocument()
+    })
+
+    await sendMessage(user, 'Второе сообщение')
+    await waitFor(() => {
+      expect(mockedStream).toHaveBeenCalledTimes(2)
+    })
+    await screen.findByText('Ответ в новом треде')
+
+    expect(mockedStream.mock.calls[1]?.[0]?.sessionId).toBeUndefined()
+    expect(
+      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
+    ).toBe('dialog-new-1')
+
+    view.rerender(
+      <MainAgentApp
+        params={{ agentId: 'agent-main', newDialogId: 'new-dialog-2' }}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.queryByText('Ответ в новом треде')).not.toBeInTheDocument()
+    })
+    expect(
+      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
+    ).toBeNull()
   })
 
   it('оставляет открытый диалог, когда окно агента открывают без sessionId повторно', async () => {

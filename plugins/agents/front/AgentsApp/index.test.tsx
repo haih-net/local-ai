@@ -264,7 +264,7 @@ describe('AgentsApp', () => {
     window.removeEventListener(OPEN_SYSTEM_APP_EVENT, openSystemApp)
   })
 
-  it('открывает новый диалог без sessionId и забывает активный тред агента', async () => {
+  it('открывает новый диалог с новым токеном и забывает активный тред агента', async () => {
     const openSystemApp = vi.fn(
       (event: Event) => (event as CustomEvent<OpenSystemAppEventDetail>).detail,
     )
@@ -279,12 +279,22 @@ describe('AgentsApp', () => {
 
     await screen.findAllByText('Первый агент')
     await user.click(screen.getByRole('button', { name: 'Новый диалог' }))
+    await user.click(screen.getByRole('button', { name: 'Новый диалог' }))
 
-    expect(openSystemApp).toHaveBeenCalledTimes(1)
-    expect(openSystemApp.mock.results[0]?.value).toEqual({
-      appId: 'main-agent',
-      params: { agentId: 'agent-main' },
-    })
+    expect(openSystemApp).toHaveBeenCalledTimes(2)
+
+    const first = openSystemApp.mock.results[0]
+      ?.value as OpenSystemAppEventDetail
+
+    const second = openSystemApp.mock.results[1]
+      ?.value as OpenSystemAppEventDetail
+
+    expect(first.appId).toBe('main-agent')
+    expect(first.params?.agentId).toBe('agent-main')
+    expect(first.params?.sessionId).toBeUndefined()
+    expect(first.params?.newDialogId).toEqual(expect.any(String))
+    expect(first.params?.newDialogId?.length).toBeGreaterThan(0)
+    expect(second.params?.newDialogId).not.toBe(first.params?.newDialogId)
     expect(
       window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
     ).toBeNull()

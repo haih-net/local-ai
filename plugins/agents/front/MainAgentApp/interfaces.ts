@@ -84,6 +84,8 @@ export interface MainAgentChatProps {
   readonly agent: AgentSummary
   /** Идентификатор открытого диалога; без него окно продолжает активный тред. */
   readonly sessionId?: string
+  /** Идентификатор запроса нового диалога: новое значение начинает пустой тред. */
+  readonly newDialogId?: string
 }
 
 /** Свойства выпадающего меню с данными агента в шапке диалога. */

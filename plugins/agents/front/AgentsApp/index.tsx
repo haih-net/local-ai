@@ -10,6 +10,7 @@ import { Button } from '@local-ai/ui-kit'
 
 import { AgentWizard } from '../AgentWizard'
 import { deleteAgent, fetchAgents } from '../api/agents'
+import { createClientId } from '../api/clientId'
 import { createDefaultAgent } from '../api/defaultAgent'
 import type { AgentSummary } from '../api/contracts'
 import { clearStoredSessionId } from '../MainAgentApp/storage'
@@ -105,7 +106,10 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
       return
     }
     clearStoredSessionId(activeAgent.id)
-    openSystemApp('main-agent', { agentId: activeAgent.id })
+    openSystemApp('main-agent', {
+      agentId: activeAgent.id,
+      newDialogId: createClientId(),
+    })
   }, [activeAgent])
 
   /** Открывает приложение конфигураций на конфигурации агента. */

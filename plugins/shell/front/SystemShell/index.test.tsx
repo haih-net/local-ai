@@ -338,6 +338,65 @@ describe('SystemShell', () => {
     expect(screen.getByText('Агент: agent-2')).toBeInTheDocument()
   })
 
+  it('открывает отдельное окно на каждый запрос нового диалога', async () => {
+    renderSystemShell([
+      ...apps,
+      {
+        id: 'main-agent',
+        sourcePluginId: 'agents',
+        title: 'ИИ-Агент',
+        description: 'Диалог с агентом',
+        icon: TestIcon,
+        component: AgentTestApp,
+      },
+    ])
+
+    act(() => {
+      openSystemApp('main-agent', { agentId: 'agent-2', newDialogId: 'new-1' })
+      openSystemApp('main-agent', { agentId: 'agent-2', newDialogId: 'new-2' })
+      openSystemApp('main-agent', { agentId: 'agent-2', newDialogId: 'new-3' })
+    })
+
+    expect(screen.getAllByRole('dialog', { name: 'ИИ-Агент' })).toHaveLength(3)
+  })
+
+  it('переиспользует окна агента, открытого диалога и повторного запроса нового диалога', async () => {
+    renderSystemShell([
+      ...apps,
+      {
+        id: 'main-agent',
+        sourcePluginId: 'agents',
+        title: 'ИИ-Агент',
+        description: 'Диалог с агентом',
+        icon: TestIcon,
+        component: AgentTestApp,
+      },
+    ])
+
+    act(() => {
+      openSystemApp('main-agent', { agentId: 'agent-2' })
+      openSystemApp('main-agent', {
+        agentId: 'agent-2',
+        sessionId: 'dialog-1',
+      })
+      openSystemApp('main-agent', {
+        agentId: 'agent-2',
+        sessionId: 'dialog-1',
+      })
+      openSystemApp('main-agent', {
+        agentId: 'agent-2',
+        newDialogId: 'new-1',
+      })
+      openSystemApp('main-agent', {
+        agentId: 'agent-2',
+        newDialogId: 'new-1',
+      })
+      openSystemApp('main-agent', { agentId: 'agent-2' })
+    })
+
+    expect(screen.getAllByRole('dialog', { name: 'ИИ-Агент' })).toHaveLength(3)
+  })
+
   it('открывает окно агента по событию openSystemApp с параметрами', async () => {
     renderSystemShell([
       ...apps,

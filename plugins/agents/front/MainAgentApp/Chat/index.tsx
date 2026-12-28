@@ -29,9 +29,10 @@ import {
 export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
   agent,
   sessionId,
+  newDialogId,
 }) => {
   const { turns, isStreaming, context, history, retryHistory, send, stop } =
-    useAgentChat(agent.id, sessionId)
+    useAgentChat(agent.id, sessionId, newDialogId)
 
   const [input, setInput] = useState('')
   const messagesRef = useRef<HTMLDivElement>(null)

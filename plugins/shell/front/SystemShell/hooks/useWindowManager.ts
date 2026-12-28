@@ -13,13 +13,41 @@ import type {
 /** Размер окна, который система назначает новому приложению по умолчанию. */
 const DEFAULT_WINDOW_SIZE: WindowSize = { width: 736, height: 512 }
 
-/** Собирает уникальный идентификатор окна с учётом параметров агента. */
+/** Возвращает ключ диалога агента, открытого в окне или запрошенного заново. */
+const createDialogWindowKey = (
+  params: Readonly<Record<string, string>> | undefined,
+): string | undefined => {
+  const sessionId = params?.sessionId?.trim()
+
+  if (sessionId !== undefined && sessionId.length > 0) {
+    return `dialog:${sessionId}`
+  }
+
+  const newDialogId = params?.newDialogId?.trim()
+
+  if (newDialogId !== undefined && newDialogId.length > 0) {
+    return `new-dialog:${newDialogId}`
+  }
+
+  return undefined
+}
+
+/** Собирает уникальный идентификатор окна с учётом агента и его диалога. */
 const createWindowId = (
   appId: SystemAppId,
   options: OpenWindowOptions | undefined,
 ): SystemWindowId => {
   const agentId = options?.params?.agentId
-  return agentId === undefined ? appId : `${appId}:${agentId}`
+
+  if (agentId === undefined) {
+    return appId
+  }
+
+  const dialogKey = createDialogWindowKey(options?.params)
+
+  return dialogKey === undefined
+    ? `${appId}:${agentId}`
+    : `${appId}:${agentId}:${dialogKey}`
 }
 
 /** Управляет открытыми окнами, их порядком и состоянием на панели задач. */

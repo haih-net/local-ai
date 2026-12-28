@@ -45,6 +45,7 @@ interface ActiveStream {
 export const useAgentChat = (
   agentId: string | undefined,
   dialogId?: string,
+  newDialogId?: string,
 ): AgentChatController => {
   const [turns, setTurns] = useState<readonly MainAgentTurn[]>([])
   const [isStreaming, setIsStreaming] = useState(false)
@@ -68,6 +69,7 @@ export const useAgentChat = (
   const previousTargetRef = useRef<{
     readonly agentId?: string
     readonly dialogId?: string
+    readonly newDialogId?: string
   }>({})
 
   /** Обновляет состояние истории и его синхронное зеркало для отправки сообщений. */
@@ -238,13 +240,13 @@ export const useAgentChat = (
     }
   }, [agentId])
 
-  /** Загружает историю открытого диалога или продолжает активный тред агента. */
+  /** Загружает историю диалога, начинает новый тред или продолжает активный. */
   useEffect(() => {
     historyRequestRef.current += 1
     const requestId = historyRequestRef.current
 
     const previous = previousTargetRef.current
-    previousTargetRef.current = { agentId, dialogId }
+    previousTargetRef.current = { agentId, dialogId, newDialogId }
 
     /** Сбрасывает окно к пустому диалогу и прерывает локальное чтение потока. */
     const resetChat = (): void => {
@@ -264,11 +266,24 @@ export const useAgentChat = (
       return
     }
 
-    const normalizedDialogId = dialogId?.trim()
-    const hasDialogParam =
-      normalizedDialogId !== undefined && normalizedDialogId.length > 0
+    const normalizedNewDialogId = newDialogId?.trim()
+    const newDialogRequested =
+      normalizedNewDialogId !== undefined &&
+      normalizedNewDialogId.length > 0 &&
+      normalizedNewDialogId !== previous.newDialogId?.trim()
 
-    if (hasDialogParam) {
+    if (newDialogRequested) {
+      resetChat()
+      clearStoredSessionId(agentId)
+      clearStoredActiveInvocation(agentId)
+      sessionIdRef.current = undefined
+      updateHistory({ status: 'ready' })
+      return
+    }
+
+    const normalizedDialogId = dialogId?.trim()
+
+    if (normalizedDialogId !== undefined && normalizedDialogId.length > 0) {
       resetChat()
       sessionIdRef.current = normalizedDialogId
       storeSessionId(agentId, normalizedDialogId)
@@ -297,32 +312,12 @@ export const useAgentChat = (
       return
     }
 
-    const hadOpenDialog =
-      previous.agentId === agentId &&
-      previous.dialogId !== undefined &&
-      previous.dialogId.trim().length > 0
-
-    if (hadOpenDialog) {
-      if (getStoredSessionId(agentId) === undefined) {
-        resetChat()
-        sessionIdRef.current = undefined
-        updateHistory({ status: 'ready' })
-      }
+    // Переоткрытие окна того же агента без sessionId оставляет текущий диалог.
+    if (previous.agentId === agentId) {
       return
     }
-
-    const explicitNewDialog =
-      normalizedDialogId !== undefined && normalizedDialogId.length === 0
 
     resetChat()
-
-    if (explicitNewDialog) {
-      clearStoredSessionId(agentId)
-      sessionIdRef.current = undefined
-      updateHistory({ status: 'ready' })
-      return
-    }
-
     sessionIdRef.current = getStoredSessionId(agentId)
     updateHistory({ status: 'ready' })
 
@@ -341,7 +336,14 @@ export const useAgentChat = (
         afterSequence: 0,
       })
     }
-  }, [agentId, dialogId, followInvocation, historyReloadToken, updateHistory])
+  }, [
+    agentId,
+    dialogId,
+    newDialogId,
+    followInvocation,
+    historyReloadToken,
+    updateHistory,
+  ])
 
   /** Повторяет загрузку истории открытого диалога. */
   const retryHistory = useCallback((): void => {

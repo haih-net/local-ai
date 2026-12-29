@@ -304,8 +304,8 @@ export const useAgentChat = (
     const normalizedDialogId = dialogId?.trim()
 
     if (normalizedDialogId !== undefined && normalizedDialogId.length > 0) {
-      resetChat()
       if (!isSameTarget) {
+        resetChat()
         resetDebugRequests()
       }
       sessionIdRef.current = normalizedDialogId
@@ -319,7 +319,12 @@ export const useAgentChat = (
             return
           }
           setTurns(createHistoryTurns(dialog.messages))
-          updateHistory({ status: 'ready' })
+          const warning = dialog.warning ?? undefined
+          updateHistory(
+            warning === undefined || warning.trim().length === 0
+              ? { status: 'ready' }
+              : { status: 'ready', warning },
+          )
         })
         .catch((reason: unknown) => {
           if (historyRequestRef.current !== requestId || !mountedRef.current) {

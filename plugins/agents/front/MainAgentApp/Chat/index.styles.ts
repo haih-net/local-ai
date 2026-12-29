@@ -69,12 +69,34 @@ export const MainAgentAppChatHistoryErrorStyled = styled.div`
   max-width: 34rem;
   justify-items: center;
   gap: 0.5rem;
-  margin: auto;
+  margin: 0 auto;
   padding: 0.7rem 0.9rem;
   border: 1px solid
     color-mix(in srgb, var(--local-ai-color-danger) 45%, transparent);
   border-radius: var(--local-ai-radius-medium);
   background: color-mix(in srgb, var(--local-ai-color-danger) 10%, transparent);
+  text-align: center;
+`
+
+/** Показывает текст предупреждения о неполной загрузке истории диалога. */
+export const MainAgentAppChatHistoryWarningTextStyled = styled.span`
+  color: var(--local-ai-color-text);
+  font-size: 0.84rem;
+  line-height: 1.5;
+`
+
+/** Формирует предупреждение о неполной загрузке истории диалога. */
+export const MainAgentAppChatHistoryWarningStyled = styled.div`
+  display: grid;
+  max-width: 34rem;
+  justify-items: center;
+  gap: 0.5rem;
+  margin: 0 auto;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid
+    color-mix(in srgb, var(--local-ai-color-accent) 45%, transparent);
+  border-radius: var(--local-ai-radius-medium);
+  background: color-mix(in srgb, var(--local-ai-color-accent) 10%, transparent);
   text-align: center;
 `
 

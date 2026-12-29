@@ -66,6 +66,59 @@ function completeTurn(threadId, prompt, requestId) {
   send(completed)
 }
 
+function historyTurns(threadId) {
+  if (threadId === 'thread-long' || threadId === 'thread-partial') {
+    const turns = []
+    for (let i = 0; i < 40; i += 1) {
+      turns.push({
+        id: 'long-turn-' + i,
+        startedAt: 1766800000 + i * 20,
+        completedAt: 1766800010 + i * 20,
+        items: [
+          { id: 'lu' + i, type: 'userMessage', content: [{ type: 'text', text: 'U' + i }] },
+          { id: 'la' + i, type: 'agentMessage', text: 'A' + i, startedAtMs: (1766800010 + i * 20) * 1000 },
+        ],
+      })
+    }
+    return turns
+  }
+  if (threadId === 'thread-big') {
+    return [
+      {
+        id: 'big-turn',
+        startedAt: 1766800000,
+        completedAt: 1766800010,
+        items: [
+          { id: 'bu', type: 'userMessage', content: [{ type: 'text', text: 'Большой' }] },
+          { id: 'ba', type: 'agentMessage', text: 'A'.repeat(1200000) },
+        ],
+      },
+    ]
+  }
+  return [
+    {
+      id: 'turn-1',
+      startedAt: 1766800000,
+      completedAt: 1766800010,
+      items: [
+        { id: 'u1', type: 'userMessage', content: [{ type: 'text', text: 'Привет' }], startedAtMs: 1766800000000 },
+        { id: 'r1', type: 'reasoning', summary: ['думаю'] },
+        { id: 'c1', type: 'commandExecution', command: 'ls', aggregatedOutput: 'file' },
+        { id: 'a1', type: 'agentMessage', text: 'Ответ', startedAtMs: 1766800010000 },
+      ],
+    },
+    {
+      id: 'turn-2',
+      startedAt: 1766800020,
+      completedAt: 1766800030,
+      items: [
+        { id: 'u2', type: 'userMessage', content: [{ type: 'text', text: 'Ещё' }] },
+        { id: 'a2', type: 'agentMessage', text: 'Ещё ответ' },
+      ],
+    },
+  ]
+}
+
 const input = readline.createInterface({ input: process.stdin })
 input.on('line', (line) => {
   const message = JSON.parse(line)
@@ -147,17 +200,11 @@ input.on('line', (line) => {
       return
     }
     if (threadId === 'thread-missing') {
-      send({
-        id: message.id,
-        error: { code: -32600, message: 'thread not loaded: ' + threadId },
-      })
+      send({ id: message.id, error: { code: -32600, message: 'thread not loaded: ' + threadId } })
       return
     }
     if (threadId === 'thread-invalid') {
-      send({
-        id: message.id,
-        error: { code: -32600, message: 'invalid thread id: invalid character' },
-      })
+      send({ id: message.id, error: { code: -32600, message: 'invalid thread id: invalid character' } })
       return
     }
     send({
@@ -169,53 +216,40 @@ input.on('line', (line) => {
           preview: 'Привет',
           createdAt: 1766800000,
           updatedAt: 1766800600,
-          originator:
-            threadId === 'thread-foreign'
-              ? 'local-ai-core:other-agent'
-              : 'local-ai-core:agent-read',
+          originator: threadId === 'thread-foreign' ? 'local-ai-core:other-agent' : 'local-ai-core:agent-read',
           parentThreadId: threadId === 'thread-sub' ? 'thread-root' : null,
-          turns: [
-            {
-              id: 'turn-1',
-              startedAt: 1766800000,
-              completedAt: 1766800010,
-              items: [
-                {
-                  id: 'u1',
-                  type: 'userMessage',
-                  content: [{ type: 'text', text: 'Привет' }],
-                  startedAtMs: 1766800000000,
-                },
-                { id: 'r1', type: 'reasoning', summary: ['думаю'] },
-                {
-                  id: 'c1',
-                  type: 'commandExecution',
-                  command: 'ls',
-                  aggregatedOutput: 'file',
-                },
-                {
-                  id: 'a1',
-                  type: 'agentMessage',
-                  text: 'Ответ',
-                  startedAtMs: 1766800010000,
-                },
-              ],
-            },
-            {
-              id: 'turn-2',
-              startedAt: 1766800020,
-              completedAt: 1766800030,
-              items: [
-                {
-                  id: 'u2',
-                  type: 'userMessage',
-                  content: [{ type: 'text', text: 'Ещё' }],
-                },
-                { id: 'a2', type: 'agentMessage', text: 'Ещё ответ' },
-              ],
-            },
-          ],
+          turns: message.params.includeTurns === true ? historyTurns(threadId) : [],
         },
+      },
+    })
+    return
+  }
+  if (message.method === 'thread/turns/list') {
+    let log = []
+    try {
+      log = JSON.parse(readFileSync('turns-list.json', 'utf8'))
+    } catch {}
+    log.push(message.params)
+    writeFileSync('turns-list.json', JSON.stringify(log))
+    const threadId = message.params.threadId
+    if (threadId === 'thread-timeout-turns') {
+      return
+    }
+    if (threadId === 'thread-partial' && message.params.cursor !== undefined) {
+      send({ id: message.id, error: { code: -32603, message: 'Внутренняя ошибка Codex' } })
+      return
+    }
+    const all = historyTurns(threadId).slice().reverse()
+    const offset = message.params.cursor === undefined ? 0 : Number(message.params.cursor)
+    const limit = message.params.limit === undefined ? 25 : message.params.limit
+    const page = all.slice(offset, offset + limit)
+    const nextOffset = offset + page.length
+    send({
+      id: message.id,
+      result: {
+        data: page,
+        nextCursor: nextOffset < all.length && page.length > 0 ? String(nextOffset) : null,
+        backwardsCursor: null,
       },
     })
     return
@@ -1356,6 +1390,45 @@ describe('JsonLineDecoder', () => {
     expect(second).toEqual(['{"text":"Привет"}', '{"ok":true}'])
   })
 
+  it('собирает кадр больше мегабайта из множества chunk без лимита', () => {
+    const decoder = new JsonLineDecoder()
+    const text = 'Я'.repeat(400_000)
+    const frame = Buffer.from(`{"text":"${text}"}\n`, 'utf8')
+    const lines: string[] = []
+    for (let offset = 0; offset < frame.length; offset += 65_536) {
+      lines.push(...decoder.push(frame.subarray(offset, offset + 65_536)))
+    }
+
+    expect(lines).toHaveLength(1)
+    expect(JSON.parse(lines[0] ?? '') as { readonly text: string }).toEqual({
+      text,
+    })
+  })
+
+  it('прерывает незавершённый кадр больше явного лимита', () => {
+    const decoder = new JsonLineDecoder(1_024)
+
+    expect(() => decoder.push(Buffer.alloc(2_048, 0x61))).toThrow(
+      'Незавершённая строка протокола превышает допустимый размер',
+    )
+  })
+
+  it('прерывает завершённую строку больше явного лимита', () => {
+    const decoder = new JsonLineDecoder(1_024)
+
+    expect(() => decoder.push(Buffer.from(`${'a'.repeat(2_000)}\n`))).toThrow(
+      'Строка протокола превышает допустимый размер',
+    )
+  })
+
+  it('отдаёт последний кадр без перевода строки в finish', () => {
+    const decoder = new JsonLineDecoder()
+    decoder.push(Buffer.from('{"ok":true}', 'utf8'))
+
+    expect(decoder.finish()).toBe('{"ok":true}')
+    expect(decoder.finish()).toBeUndefined()
+  })
+
   it('читает треды через thread/list с пагинацией и useStateDbOnly', async () => {
     const fixture = await createFixture()
     try {
@@ -1399,7 +1472,7 @@ describe('JsonLineDecoder', () => {
 })
 
 describe('CoreCodexManager: история треда', () => {
-  it('читает тред через thread/read с ходами и отдаёт последние сообщения', async () => {
+  it('читает тред без ходов и отдаёт последние сообщения страницами thread/turns/list', async () => {
     const fixture = await createFixture()
     try {
       const manager = createManager(fixture.directory, fixture.binary)
@@ -1438,7 +1511,17 @@ describe('CoreCodexManager: история треда', () => {
 
       expect(readParams).toMatchObject({
         threadId: 'thread-read',
-        includeTurns: true,
+        includeTurns: false,
+      })
+      const turnsParams = JSON.parse(
+        await readFile(join(fixture.directory, 'turns-list.json'), 'utf8'),
+      ) as readonly Record<string, unknown>[]
+
+      expect(turnsParams).toHaveLength(1)
+      expect(turnsParams[0]).toMatchObject({
+        threadId: 'thread-read',
+        sortDirection: 'desc',
+        itemsView: 'full',
       })
       const processInfo = JSON.parse(
         await readFile(join(fixture.directory, 'process.json'), 'utf8'),
@@ -1451,6 +1534,105 @@ describe('CoreCodexManager: история треда', () => {
         name: 'local-ai-core:agent-read',
       })
       expect(processInfo.agentId).toBe('agent-read')
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
+  })
+
+  it('собирает длинную историю по страницам и останавливается на лимите сообщений', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary)
+
+      const details = await manager.readThread({
+        agentId: 'agent-read',
+        threadId: 'thread-long',
+        limit: 60,
+      })
+
+      expect(details.thread.id).toBe('thread-long')
+      expect(details.messages).toHaveLength(60)
+      expect(details.messages[0]).toMatchObject({ role: 'user', text: 'U10' })
+      expect(details.messages.at(-1)).toMatchObject({
+        role: 'assistant',
+        text: 'A39',
+      })
+      const requests = JSON.parse(
+        await readFile(join(fixture.directory, 'turns-list.json'), 'utf8'),
+      ) as readonly Record<string, unknown>[]
+
+      expect(requests).toHaveLength(2)
+      expect(requests[0]).toMatchObject({
+        threadId: 'thread-long',
+        limit: 25,
+        sortDirection: 'desc',
+        itemsView: 'full',
+      })
+      expect(requests[0]?.cursor).toBeUndefined()
+      expect(requests[1]?.cursor).toBe('25')
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
+  })
+
+  it('читает тред, у которого сообщение не помещается в мегабайт', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary)
+
+      const details = await manager.readThread({
+        agentId: 'agent-read',
+        threadId: 'thread-big',
+      })
+
+      expect(details.messages.map((message) => message.role)).toEqual([
+        'user',
+        'assistant',
+      ])
+      expect(details.messages[1]?.text).toHaveLength(1_200_000)
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
+  })
+
+  it('отдаёт уже прочитанные страницы с предупреждением, если следующая страница упала', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary)
+
+      const details = await manager.readThread({
+        agentId: 'agent-read',
+        threadId: 'thread-partial',
+        limit: 60,
+      })
+
+      expect(details.messages).toHaveLength(50)
+      expect(details.messages[0]).toMatchObject({ role: 'user', text: 'U15' })
+      expect(details.messages.at(-1)).toMatchObject({
+        role: 'assistant',
+        text: 'A39',
+      })
+      expect(details.warning).toContain('Внутренняя ошибка Codex')
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
+  })
+
+  it('не запрашивает ходы, когда лимит сообщений нулевой', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary)
+
+      const details = await manager.readThread({
+        agentId: 'agent-read',
+        threadId: 'thread-read',
+        limit: 0,
+      })
+
+      expect(details.messages).toEqual([])
+      await expect(
+        readFile(join(fixture.directory, 'turns-list.json'), 'utf8'),
+      ).rejects.toThrow()
     } finally {
       await rm(fixture.directory, { recursive: true, force: true })
     }

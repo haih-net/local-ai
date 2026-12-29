@@ -13,10 +13,14 @@ import {
   codexAgentOriginator,
   isAgentDialogThread,
   mapCoreCodexThreadList,
+  mapCoreCodexThreadMessages,
   mapCoreCodexThreadRead,
+  mapCoreCodexTurnsList,
   selectCoreCodexThreadMessages,
   type CoreCodexThreadDetails,
+  type CoreCodexThreadMessage,
   type CoreCodexThreadSummary,
+  type CoreCodexTurnsPage,
 } from './codexThreads'
 
 /** Скалярное значение настройки Codex, передаваемой процессу параметром `-c`. */
@@ -121,6 +125,7 @@ export interface CoreCodexManagerOptions {
   readonly binary?: string
   readonly homeDirectory: string
   readonly workingDirectory: string
+  /** Необязательный предел размера одного кадра JSONL; без значения лимита нет. */
   readonly maxLineBytes?: number
   readonly maxStderrBytes?: number
   readonly killTimeoutMs?: number
@@ -190,7 +195,7 @@ export class CoreCodexManager {
   /** `CODEX_HOME` конфигурации агента: здесь же лежат trace-бандлы `rollout-traces`. */
   readonly homeDirectory: string
   private readonly workingDirectory: string
-  private readonly maxLineBytes: number
+  private readonly maxLineBytes: number | undefined
   private readonly maxStderrBytes: number
   private readonly killTimeoutMs: number
   private readonly environment: NodeJS.ProcessEnv
@@ -203,7 +208,7 @@ export class CoreCodexManager {
     this.binary = options.binary ?? 'codex'
     this.homeDirectory = options.homeDirectory
     this.workingDirectory = options.workingDirectory
-    this.maxLineBytes = options.maxLineBytes ?? 1_048_576
+    this.maxLineBytes = options.maxLineBytes
     this.maxStderrBytes = options.maxStderrBytes ?? 32_768
     this.killTimeoutMs = options.killTimeoutMs ?? 2_000
     this.environment = options.environment ?? process.env
@@ -403,8 +408,8 @@ export class CoreCodexManager {
   }
 
   /**
-   * Читает один тред Codex отдельным короткоживущим app-server
-   * (`initialize` → `thread/read` с ходами) и отдаёт его метаданные и сообщения.
+   * Читает один тред Codex отдельным короткоживущим app-server:
+   * `initialize` → `thread/read` без ходов → `thread/turns/list` страницами.
    * Чужой, субагентский или несуществующий тред завершается
    * `CoreCodexThreadNotFoundError`.
    */
@@ -422,7 +427,7 @@ export class CoreCodexManager {
       try {
         result = await session.request('thread/read', {
           threadId: options.threadId,
-          includeTurns: true,
+          includeTurns: false,
         })
       } catch (error) {
         if (isUnknownThreadError(error)) {
@@ -430,16 +435,16 @@ export class CoreCodexManager {
         }
         throw error
       }
-      const details = mapCoreCodexThreadRead(result)
-      if (!isAgentDialogThread(details.thread, options.agentId)) {
+      const { thread } = mapCoreCodexThreadRead(result)
+      if (!isAgentDialogThread(thread, options.agentId)) {
         throw new CoreCodexThreadNotFoundError(options.threadId)
       }
+      const history = await readThreadMessages(session, thread, options.limit)
+
       return {
-        thread: details.thread,
-        messages: selectCoreCodexThreadMessages(
-          details.messages,
-          options.limit,
-        ),
+        thread,
+        messages: history.messages,
+        ...(history.warning === undefined ? {} : { warning: history.warning }),
       }
     } finally {
       await session.close()
@@ -1264,7 +1269,7 @@ class CodexReadSession {
   /** Подписывается на stdout и завершение дочернего процесса Codex. */
   constructor(
     private readonly child: ChildProcessWithoutNullStreams,
-    maxLineBytes: number,
+    maxLineBytes: number | undefined,
     private readonly killTimeoutMs: number,
     private readonly timeoutMs: number,
   ) {
@@ -1451,49 +1456,189 @@ function formatConfigValue(value: CoreCodexConfigValue): string {
 
 /** Потоково собирает JSONL-кадры, поддерживая неполные строки и разорванный UTF-8. */
 export class JsonLineDecoder {
-  private buffer = Buffer.alloc(0)
+  private chunks: Buffer[] = []
+  private totalBytes = 0
+  private scannedBytes = 0
 
-  /** Создаёт декодер с максимально допустимым размером одного кадра. */
-  constructor(private readonly maxLineBytes: number) {}
+  /**
+   * Создаёт декодер; `maxLineBytes` — необязательный предел размера одного
+   * кадра. Без значения размер кадра не ограничивается.
+   */
+  constructor(private readonly maxLineBytes?: number) {}
 
   /** Возвращает завершённые кадры из очередного разорванного chunk stdout. */
   push(chunk: Buffer): readonly string[] {
-    this.buffer = Buffer.concat([this.buffer, chunk])
+    if (chunk.length > 0) {
+      this.chunks.push(chunk)
+      this.totalBytes += chunk.length
+    }
     const lines: string[] = []
-    let newlineIndex = this.buffer.indexOf(0x0a)
-    while (newlineIndex >= 0) {
-      if (newlineIndex > this.maxLineBytes) {
-        throw new Error('Строка протокола превышает допустимый размер')
+    for (;;) {
+      const newline = this.findNewline()
+      if (newline < 0) {
+        this.scannedBytes = this.totalBytes
+        break
       }
-      const line = this.buffer
-        .subarray(0, newlineIndex)
-        .toString('utf8')
-        .replace(/\r$/, '')
-
-      lines.push(line)
-      this.buffer = this.buffer.subarray(newlineIndex + 1)
-      newlineIndex = this.buffer.indexOf(0x0a)
-    }
-    if (this.buffer.length > this.maxLineBytes) {
-      throw new Error(
-        'Незавершённая строка протокола превышает допустимый размер',
+      this.assertWithinLimit(
+        newline,
+        'Строка протокола превышает допустимый размер',
       )
+      const frame = this.take(newline + 1)
+      lines.push(frame.subarray(0, newline).toString('utf8').replace(/\r$/, ''))
     }
+    this.assertWithinLimit(
+      this.totalBytes,
+      'Незавершённая строка протокола превышает допустимый размер',
+    )
     return lines
   }
 
   /** Возвращает последний валидный кадр без перевода строки при закрытии stdout. */
   finish(): string | undefined {
-    if (this.buffer.length === 0) {
+    if (this.totalBytes === 0) {
       return undefined
     }
-    if (this.buffer.length > this.maxLineBytes) {
-      throw new Error('Последняя строка протокола превышает допустимый размер')
-    }
-    const line = this.buffer.toString('utf8').replace(/\r$/, '')
-    this.buffer = Buffer.alloc(0)
-    return line
+    this.assertWithinLimit(
+      this.totalBytes,
+      'Последняя строка протокола превышает допустимый размер',
+    )
+    const frame = this.take(this.totalBytes)
+    return frame.toString('utf8').replace(/\r$/, '')
   }
+
+  /** Ищет перевод строки в ещё не просканированной части буфера. */
+  private findNewline(): number {
+    let offset = 0
+    for (const chunk of this.chunks) {
+      const end = offset + chunk.length
+      if (end > this.scannedBytes) {
+        const index = chunk.indexOf(
+          0x0a,
+          Math.max(0, this.scannedBytes - offset),
+        )
+
+        if (index >= 0) {
+          return offset + index
+        }
+      }
+      offset = end
+    }
+    return -1
+  }
+
+  /** Забирает первые `byteLength` байт из буфера, не копируя весь остаток. */
+  private take(byteLength: number): Buffer {
+    const parts: Buffer[] = []
+    let remaining = byteLength
+    while (remaining > 0) {
+      const chunk = this.chunks[0]
+      if (chunk === undefined) {
+        break
+      }
+      if (chunk.length <= remaining) {
+        parts.push(chunk)
+        this.chunks.shift()
+        remaining -= chunk.length
+      } else {
+        parts.push(chunk.subarray(0, remaining))
+        this.chunks[0] = chunk.subarray(remaining)
+        remaining = 0
+      }
+    }
+    this.totalBytes -= byteLength
+    this.scannedBytes = 0
+    const only = parts[0]
+    if (parts.length === 1 && only !== undefined) {
+      return only
+    }
+    return Buffer.concat(parts, byteLength)
+  }
+
+  /** Проверяет размер кадра, только если предел задан явно. */
+  private assertWithinLimit(bytes: number, message: string): void {
+    if (this.maxLineBytes !== undefined && bytes > this.maxLineBytes) {
+      throw new Error(message)
+    }
+  }
+}
+
+/** Размер страницы `thread/turns/list` при чтении истории треда. */
+const READ_TURNS_PAGE_SIZE = 25
+
+/** Предел страниц `thread/turns/list` за одно чтение, защита от зацикливания курсора. */
+const READ_TURNS_MAX_PAGES = 200
+
+/**
+ * Читает переписку треда страницами `thread/turns/list` с конца истории:
+ * при `limit` останавливается, как только набрано достаточно сообщений.
+ */
+async function readThreadMessages(
+  session: CodexReadSession,
+  thread: CoreCodexThreadSummary,
+  limit: number | undefined,
+): Promise<{
+  readonly messages: readonly CoreCodexThreadMessage[]
+  readonly warning?: string
+}> {
+  const messageLimit =
+    limit === undefined ? undefined : Math.max(0, Math.trunc(limit))
+
+  if (messageLimit === 0) {
+    return { messages: [] }
+  }
+  const turns: unknown[] = []
+  let collected = 0
+  let cursor: string | null = null
+  for (let page = 0; page < READ_TURNS_MAX_PAGES; page += 1) {
+    let parsed: CoreCodexTurnsPage
+    try {
+      const result = await session.request('thread/turns/list', {
+        threadId: thread.id,
+        limit: READ_TURNS_PAGE_SIZE,
+        sortDirection: 'desc',
+        itemsView: 'full',
+        ...(cursor === null ? {} : { cursor }),
+      })
+
+      parsed = mapCoreCodexTurnsList(result)
+    } catch (error) {
+      if (turns.length === 0) {
+        throw error
+      }
+      return {
+        messages: selectCoreCodexThreadMessages(
+          mapCoreCodexThreadMessages(turns, thread.updatedAt),
+          limit,
+        ),
+        warning: `Часть истории диалога не загружена: ${error instanceof Error ? error.message : String(error)}`,
+      }
+    }
+    turns.push(...parsed.turns)
+    collected += mapCoreCodexThreadMessages(
+      parsed.turns,
+      thread.updatedAt,
+    ).length
+    cursor = parsed.nextCursor
+    if (
+      cursor === null ||
+      (messageLimit !== undefined && collected >= messageLimit)
+    ) {
+      cursor = null
+      break
+    }
+  }
+  const messages = selectCoreCodexThreadMessages(
+    mapCoreCodexThreadMessages(turns, thread.updatedAt),
+    limit,
+  )
+
+  return cursor === null
+    ? { messages }
+    : {
+        messages,
+        warning:
+          'История диалога загружена не полностью: слишком много страниц',
+      }
 }
 
 /** Создаёт уже завершённую заглушку для вызова после остановки менеджера. */

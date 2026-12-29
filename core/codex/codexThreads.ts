@@ -50,6 +50,25 @@ function unixSecondsToIso(value: unknown): string | null {
   return new Date(value * 1_000).toISOString()
 }
 
+/** Разобранная страница ответа Codex `thread/turns/list`. */
+export interface CoreCodexTurnsPage {
+  readonly turns: readonly unknown[]
+  readonly nextCursor: string | null
+}
+
+/** Разбирает ответ Codex `thread/turns/list` в ходы и курсор следующей страницы. */
+export function mapCoreCodexTurnsList(result: unknown): CoreCodexTurnsPage {
+  if (!isRecord(result) || !Array.isArray(result.data)) {
+    throw new Error('Ответ Codex на thread/turns/list не содержит массива data')
+  }
+  const nextCursor =
+    typeof result.nextCursor === 'string' && result.nextCursor.length > 0
+      ? result.nextCursor
+      : null
+
+  return { turns: result.data, nextCursor }
+}
+
 /** Преобразует элемент `Thread` из `thread/list` в сводку; null — запись пропускается. */
 function mapThread(raw: unknown): CoreCodexThreadSummary | null {
   if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id.length === 0) {
@@ -136,6 +155,8 @@ export interface CoreCodexThreadMessage {
 export interface CoreCodexThreadDetails {
   readonly thread: CoreCodexThreadSummary
   readonly messages: readonly CoreCodexThreadMessage[]
+  /** Предупреждение, если часть истории не удалось прочитать. */
+  readonly warning?: string
 }
 
 /** Переводит unix-миллисекунды Codex в ISO-строку; null — значение некорректно. */

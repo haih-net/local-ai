@@ -328,7 +328,47 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       })
       return
     }
-    send({ id: message.id, result: { thread } })
+    send({ id: message.id, result: { thread: Object.assign({}, thread, { turns: [] }) } })
+    return
+  }
+  if (message.method === 'thread/turns/list') {
+    const fs = require('node:fs')
+    const path = require('node:path')
+    const historyFile = path.join(process.cwd(), 'thread-history.json')
+    const threads = fs.existsSync(historyFile)
+      ? JSON.parse(fs.readFileSync(historyFile, 'utf8'))
+      : {}
+    const thread = threads[message.params.threadId]
+    if (thread === undefined) {
+      send({
+        id: message.id,
+        error: { code: -32600, message: 'thread not loaded: ' + message.params.threadId },
+      })
+      return
+    }
+    const turnsErrorsFile = path.join(process.cwd(), 'thread-turns-errors.json')
+    const turnsErrors = fs.existsSync(turnsErrorsFile)
+      ? JSON.parse(fs.readFileSync(turnsErrorsFile, 'utf8'))
+      : []
+    if (turnsErrors.includes(message.params.threadId) && message.params.cursor !== undefined) {
+      send({
+        id: message.id,
+        error: { code: -32603, message: 'Внутренняя ошибка Codex' },
+      })
+      return
+    }
+    const all = (thread.turns || []).slice().reverse()
+    const offset = message.params.cursor === undefined ? 0 : Number(message.params.cursor)
+    const limit = message.params.limit === undefined ? 25 : message.params.limit
+    const page = all.slice(offset, offset + limit)
+    const nextOffset = offset + page.length
+    send({
+      id: message.id,
+      result: {
+        data: page,
+        nextCursor: nextOffset < all.length && page.length > 0 ? String(nextOffset) : null,
+      },
+    })
     return
   }
   if (message.method === 'turn/interrupt') {
@@ -2086,6 +2126,7 @@ it('agentDialog отдаёт историю треда агента и посл�
             title
             createdAt
             updatedAt
+            warning
             messages { role text createdAt }
           }
         }`,
@@ -2097,6 +2138,7 @@ it('agentDialog отдаёт историю треда агента и посл�
       title: 'Новый диалог',
       createdAt: new Date(1_766_800_000_000).toISOString(),
       updatedAt: new Date(1_766_800_300_000).toISOString(),
+      warning: null,
       messages: [
         {
           role: 'user',
@@ -2138,6 +2180,93 @@ it('agentDialog отдаёт историю треда агента и посл�
     expect(limited.agentDialog.messages.map((message) => message.text)).toEqual(
       ['Как дела?', 'Отлично'],
     )
+  } finally {
+    await server.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('agentDialog отдаёт прочитанные страницы и предупреждение, если следующая страница истории упала', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-dialog-'))
+  const binary = await createFakeCodex(root)
+  const server = await createCoreServer({
+    port: 0,
+    pluginsRoot: root,
+    watchPlugins: false,
+    dataDir: join(root, 'data'),
+    rootDirectory: root,
+    database: createInMemoryDatabase(),
+    codex: { binary },
+  })
+
+  const endpoint = `${server.url}/api/graphql`
+  try {
+    const agentId = await createTestAgent(endpoint)
+    const turns = Array.from({ length: 30 }, (_, index) => ({
+      id: `turn-${index}`,
+      startedAt: 1_766_800_000 + index * 10,
+      completedAt: 1_766_800_005 + index * 10,
+      items: [
+        {
+          id: `u-${index}`,
+          type: 'userMessage',
+          content: [{ type: 'text', text: `U${index}` }],
+        },
+        { id: `a-${index}`, type: 'agentMessage', text: `A${index}` },
+      ],
+    }))
+
+    await writeFile(
+      join(root, 'thread-history.json'),
+      JSON.stringify({
+        'dialog-long': {
+          id: 'dialog-long',
+          name: 'Длинный диалог',
+          preview: 'U0',
+          createdAt: 1_766_800_000,
+          updatedAt: 1_766_800_300,
+          originator: `local-ai-core:${agentId}`,
+          parentThreadId: null,
+          turns,
+        },
+      }),
+      'utf8',
+    )
+    await writeFile(
+      join(root, 'thread-turns-errors.json'),
+      JSON.stringify(['dialog-long']),
+      'utf8',
+    )
+
+    const dialog = await queryGraphql<{
+      readonly agentDialog: {
+        readonly warning: string | null
+        readonly messages: ReadonlyArray<{
+          readonly role: string
+          readonly text: string
+        }>
+      }
+    }>(
+      endpoint,
+      `query($agentId: String!, $dialogId: String!) {
+          agentDialog(agentId: $agentId, dialogId: $dialogId) {
+            warning
+            messages { role text }
+          }
+        }`,
+      { agentId, dialogId: 'dialog-long' },
+    )
+
+    expect(dialog.agentDialog.messages).toHaveLength(50)
+    expect(dialog.agentDialog.messages[0]).toEqual({
+      role: 'user',
+      text: 'U5',
+    })
+    expect(dialog.agentDialog.messages.at(-1)).toEqual({
+      role: 'assistant',
+      text: 'A29',
+    })
+    expect(dialog.agentDialog.warning).toContain('Внутренняя ошибка Codex')
   } finally {
     await server.close()
     await rm(root, { recursive: true, force: true })

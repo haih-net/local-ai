@@ -366,6 +366,35 @@ describe('MainAgentApp', () => {
     expect(mockedFetchAgentDialog).toHaveBeenCalledTimes(2)
   })
 
+  it('показывает предупреждение о неполной истории и не стирает сообщения при ошибке повтора', async () => {
+    mockedFetchAgentDialog
+      .mockResolvedValueOnce({
+        ...dialogHistory,
+        warning: 'Часть истории диалога не загружена: Внутренняя ошибка Codex',
+      })
+      .mockRejectedValueOnce(new Error('Сервер недоступен'))
+
+    const user = userEvent.setup()
+    render(
+      <MainAgentApp
+        params={{ agentId: 'agent-main', sessionId: 'dialog-42' }}
+      />,
+    )
+
+    expect(await screen.findByText('Здравствуйте')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Часть истории диалога не загружена',
+    )
+    expect(screen.getByLabelText('Сообщение агенту')).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: 'Повторить' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Сервер недоступен',
+    )
+    expect(screen.getByText('Здравствуйте')).toBeInTheDocument()
+  })
+
   it('показывает пустой открытый диалог', async () => {
     mockedFetchAgentDialog.mockResolvedValueOnce({
       ...dialogHistory,

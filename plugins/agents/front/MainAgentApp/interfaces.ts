@@ -45,7 +45,7 @@ export interface MainAgentTurn {
 
 /** Состояние загрузки истории открытого диалога агента. */
 export type MainAgentHistoryState =
-  | { readonly status: 'ready' }
+  | { readonly status: 'ready'; readonly warning?: string }
   | { readonly status: 'loading' }
   | { readonly status: 'error'; readonly message: string }
 

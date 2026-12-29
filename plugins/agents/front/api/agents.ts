@@ -82,6 +82,7 @@ const AGENT_DIALOG_QUERY = `query AgentDialog(
 ) {
   agentDialog(agentId: $agentId, dialogId: $dialogId, limit: $limit) {
     ${AGENT_DIALOG_FIELDS}
+    warning
     messages {
       role
       text

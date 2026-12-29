@@ -21,6 +21,8 @@ import {
   MainAgentAppChatHeaderStyled,
   MainAgentAppChatHistoryErrorStyled,
   MainAgentAppChatHistoryErrorTextStyled,
+  MainAgentAppChatHistoryWarningStyled,
+  MainAgentAppChatHistoryWarningTextStyled,
   MainAgentAppChatInputStyled,
   MainAgentAppChatMessagesStyled,
   MainAgentAppChatNameStyled,
@@ -137,7 +139,7 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
         ref={messagesRef}
         role="log"
       >
-        {history.status === 'loading' ? (
+        {history.status === 'loading' && turns.length === 0 ? (
           <MainAgentAppChatStateStyled role="status">
             Загрузка истории диалога…
           </MainAgentAppChatStateStyled>
@@ -152,6 +154,18 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
             </Button>
           </MainAgentAppChatHistoryErrorStyled>
         ) : null}
+        {history.status === 'ready' &&
+        history.warning !== undefined &&
+        history.warning.length > 0 ? (
+          <MainAgentAppChatHistoryWarningStyled role="status">
+            <MainAgentAppChatHistoryWarningTextStyled>
+              {history.warning}
+            </MainAgentAppChatHistoryWarningTextStyled>
+            <Button onPress={retryHistory} size="small">
+              Повторить
+            </Button>
+          </MainAgentAppChatHistoryWarningStyled>
+        ) : null}
         {isHistoryReady && turns.length === 0 ? (
           <MainAgentAppChatEmptyStyled>
             {hasDialog
@@ -159,9 +173,9 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
               : 'Напишите сообщение. Ответ появится здесь по мере выполнения, а следующий запрос продолжит тот же тред.'}
           </MainAgentAppChatEmptyStyled>
         ) : null}
-        {isHistoryReady
-          ? turns.map((turn) => <MainAgentTurnView key={turn.id} turn={turn} />)
-          : null}
+        {turns.map((turn) => (
+          <MainAgentTurnView key={turn.id} turn={turn} />
+        ))}
       </MainAgentAppChatMessagesStyled>
       <MainAgentAppChatComposerStyled>
         <MainAgentAppChatInputStyled

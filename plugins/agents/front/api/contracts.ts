@@ -89,6 +89,8 @@ export interface AgentDialogMessage {
 /** Диалог агента вместе с историей сообщений. */
 export interface AgentDialog extends AgentDialogSummary {
   readonly messages: readonly AgentDialogMessage[]
+  /** Предупреждение, если часть истории не удалось прочитать. */
+  readonly warning?: string | null
 }
 
 /** Полное тело одного запроса, ушедшего провайдеру модели, из trace-бандла. */

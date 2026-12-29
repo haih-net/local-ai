@@ -74,6 +74,8 @@ interface AgentSchemaView {
 /** Диалог агента для GraphQL: метаданные треда и сообщения переписки. */
 interface AgentDialogView extends CoreCodexThreadSummary {
   readonly messages: readonly CoreCodexThreadMessage[]
+  /** Предупреждение, если часть истории не удалось прочитать. */
+  readonly warning?: string
 }
 
 /** Зависимости единой GraphQL-схемы ядра. */
@@ -760,6 +762,10 @@ export const createCoreSchema = ({
         resolve: (dialog) => dialog.title,
       }),
       updatedAt: field.string({ resolve: (dialog) => dialog.updatedAt }),
+      warning: field.string({
+        nullable: true,
+        resolve: (dialog) => dialog.warning ?? null,
+      }),
     }),
   })
 
@@ -1003,7 +1009,13 @@ export const createCoreSchema = ({
                 limit: normalizeAgentDialogMessagesLimit(args.limit),
               })
 
-              return { ...history.thread, messages: history.messages }
+              return {
+                ...history.thread,
+                messages: history.messages,
+                ...(history.warning === undefined
+                  ? {}
+                  : { warning: history.warning }),
+              }
             } catch (error) {
               if (error instanceof CoreCodexThreadNotFoundError) {
                 throw new GraphQLError(`Диалог ${args.dialogId} не найден`, {

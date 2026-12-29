@@ -6,7 +6,6 @@
 /test-results
 /.playwright-mcp
 /.codex
-/.project
 /storage
 
 *.tsbuildinfo

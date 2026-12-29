@@ -25,7 +25,7 @@ export const MOCK_MODEL_REQUEST_BODY = JSON.stringify(
         content: [
           {
             type: 'input_text',
-            text: '## Где что лежит\n\nПроект: /shared/www/marketing/repos/local-ai/local-ai\nПравила компании: .codex/AGENTS.md\nЗадачи и канбан: .project/tasks\nСкилы: .codex/skills (tasks, agents, company)',
+            text: '## Где что лежит\n\nПроект: /www/repos/local-ai\nПравила компании: .codex/AGENTS.md\nЗадачи и канбан: storage/tasks\nСкилы: .codex/skills (tasks, agents, company)',
           },
           {
             type: 'input_text',

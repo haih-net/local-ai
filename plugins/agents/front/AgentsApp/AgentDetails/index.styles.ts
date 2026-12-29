@@ -7,12 +7,17 @@ export const AgentsAppAgentDetailsNameStyled = styled.h3`
   font-size: 1rem;
 `
 
-/** Группирует заголовок агента в шапке деталей. */
+/** Группирует имя агента и шестерёнку переключения вида; остаётся вверху при прокрутке. */
 export const AgentsAppAgentDetailsHeaderStyled = styled.header`
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
   gap: 0.5rem;
+  background: var(--local-ai-color-surface-muted);
 `
 
 /** Отображает название свойства агента. */

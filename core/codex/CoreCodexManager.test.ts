@@ -364,7 +364,13 @@ describe('CoreCodexManager', () => {
 
       expect(turn).not.toHaveProperty('approvalPolicy')
       expect(turn).not.toHaveProperty('sandboxPolicy')
-      expect(processInfo.args).toEqual(['app-server', '--listen', 'stdio://'])
+      expect(processInfo.args).toEqual([
+        'app-server',
+        '--listen',
+        'stdio://',
+        '-c',
+        'features.plugins=false',
+      ])
       expect(processInfo.codexHome).toBe(join(fixture.directory, 'home'))
       await manager.close()
     } finally {
@@ -417,11 +423,50 @@ describe('CoreCodexManager', () => {
         'project_doc_max_bytes=0',
         '-c',
         'skills.include_instructions=false',
+        '-c',
+        'features.plugins=false',
       ])
       expect(thread).toMatchObject({
         model: 'qwen3.5-9b',
         modelProvider: 'lmstudio',
       })
+      await manager.close()
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true })
+    }
+  })
+
+  it('выключает плагины в процессе, даже если настройки просят их включить', async () => {
+    const fixture = await createFixture()
+    try {
+      const manager = createManager(fixture.directory, fixture.binary)
+      await manager.start()
+      const run = manager.startTurn(
+        {
+          turnId: 'turn',
+          prompt: 'OK',
+          config: { 'features.plugins': true },
+        },
+        () => undefined,
+      )
+
+      expect(await run.completion).toEqual({
+        status: 'succeeded',
+        result: 'Ответ Codex',
+      })
+      const processInfo = JSON.parse(
+        await readFile(join(fixture.directory, 'process.json'), 'utf8'),
+      ) as { readonly args: readonly string[] }
+
+      expect(processInfo.args).toEqual([
+        'app-server',
+        '--listen',
+        'stdio://',
+        '-c',
+        'features.plugins=true',
+        '-c',
+        'features.plugins=false',
+      ])
       await manager.close()
     } finally {
       await rm(fixture.directory, { recursive: true, force: true })

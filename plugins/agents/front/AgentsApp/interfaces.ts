@@ -1,4 +1,8 @@
-import type { AgentDialogSummary, AgentSummary } from '../api/contracts'
+import type {
+  AgentConfigDocument,
+  AgentDialogSummary,
+  AgentSummary,
+} from '../api/contracts'
 
 /** Режим формы агента: создание или редактирование. */
 export type AgentsAppFormMode = 'create' | 'edit'
@@ -46,6 +50,23 @@ export interface AgentsAppAgentDetailsProps {
   readonly onOpenConfig: (configId: string) => void
   readonly onEdit: (agentId: string) => void
   readonly onDelete: (agentId: string) => void
+  /** Сохраняет индивидуальные настройки агента из простой формы. */
+  readonly onChangeSettings: (
+    agentId: string,
+    settings: AgentConfigDocument,
+  ) => void
+}
+
+/** Свойства панели настроек выбранного агента. */
+export interface AgentsAppAgentDetailsSettingsProps {
+  readonly agent: AgentSummary
+  readonly onOpenConfig: (configId: string) => void
+  readonly onEdit: (agentId: string) => void
+  readonly onDelete: (agentId: string) => void
+  readonly onChangeSettings: (
+    agentId: string,
+    settings: AgentConfigDocument,
+  ) => void
 }
 
 /** Свойства одной строки списка диалогов агента. */

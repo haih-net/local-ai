@@ -32,7 +32,7 @@ export const AgentsAppAgentListEmptyStyled = styled.p`
   line-height: 1.4;
 `
 
-/** Формирует левую колонку со списком агентов. */
+/** Формирует левую колонку со списком агентов со своей прокруткой. */
 export const AgentsAppAgentListStyled = styled.section`
   display: grid;
   align-content: start;
@@ -41,4 +41,9 @@ export const AgentsAppAgentListStyled = styled.section`
   border: 1px solid var(--local-ai-color-border);
   border-radius: var(--local-ai-radius-medium);
   background: var(--local-ai-color-surface-muted);
+
+  @media (min-width: 48em) {
+    min-height: 0;
+    overflow-y: auto;
+  }
 `

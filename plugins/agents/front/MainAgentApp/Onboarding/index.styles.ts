@@ -43,6 +43,11 @@ export const MainAgentAppOnboardingActionsStyled = styled.div`
   gap: 0.5rem;
 `
 
+/** Ограничивает ширину формы контекста и инструментов онбординга. */
+export const MainAgentAppOnboardingQuickSettingsStyled = styled.div`
+  width: min(32rem, 100%);
+`
+
 /** Показывает ошибку быстрого создания агента. */
 export const MainAgentAppOnboardingErrorStyled = styled.p`
   margin: 0;

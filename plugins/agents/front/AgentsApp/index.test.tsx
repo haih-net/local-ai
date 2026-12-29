@@ -21,6 +21,7 @@ import {
 } from '../api/agents'
 import {
   createAgentConfig,
+  fetchAgentConfig,
   fetchAgentConfigDraft,
   fetchAgentConfigSchema,
   fetchAgentConfigs,
@@ -45,6 +46,7 @@ vi.mock('../api/agents', () => ({
 
 vi.mock('../api/agentConfigs', () => ({
   fetchAgentConfigs: vi.fn(),
+  fetchAgentConfig: vi.fn(),
   fetchAgentConfigSchema: vi.fn(),
   fetchAgentSettingsSchema: vi.fn(),
   fetchAgentConfigDraft: vi.fn(),
@@ -63,6 +65,7 @@ const mockedCreateAgent = vi.mocked(createAgent)
 const mockedUpdateAgent = vi.mocked(updateAgent)
 const mockedDeleteAgent = vi.mocked(deleteAgent)
 const mockedFetchConfigs = vi.mocked(fetchAgentConfigs)
+const mockedFetchConfig = vi.mocked(fetchAgentConfig)
 const mockedFetchSchema = vi.mocked(fetchAgentConfigSchema)
 const mockedFetchSettingsSchema = vi.mocked(fetchAgentSettingsSchema)
 const mockedFetchDraft = vi.mocked(fetchAgentConfigDraft)
@@ -185,12 +188,37 @@ const schema: AgentConfigSchema = {
   collections: [],
 }
 
+const quickSchema: AgentConfigSchema = {
+  ...schema,
+  groups: [
+    ...schema.groups,
+    {
+      id: 'tools',
+      title: 'Инструменты',
+      description: 'Набор инструментов агента',
+      fields: [
+        {
+          path: ['features', 'shell_tool'],
+          label: 'Командная оболочка',
+          description: 'Запуск команд',
+          type: 'boolean',
+          default: true,
+          quick: true,
+        },
+      ],
+    },
+  ],
+}
+
 describe('AgentsApp', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mockedFetchAgents.mockResolvedValue([mainAgent, localAgent])
     mockedFetchAgentDialogs.mockResolvedValue([oldDialog, freshDialog])
     mockedFetchConfigs.mockResolvedValue([mainConfig, localConfig])
+    mockedFetchConfig.mockImplementation(async (id: string) =>
+      id === mainConfig.id ? mainConfig : localConfig,
+    )
     mockedFetchSchema.mockResolvedValue(schema)
     mockedFetchSettingsSchema.mockResolvedValue(schema)
     mockedFetchDraft.mockResolvedValue({
@@ -232,8 +260,10 @@ describe('AgentsApp', () => {
     expect(localRow).toHaveTextContent('Конфигурация: Локальная конфигурация')
 
     await user.click(localRow)
-    expect(screen.getByText('Локальная конфигурация')).toBeInTheDocument()
-    expect(screen.getByText('Идентификатор')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Настроить конфигурацию' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Идентификатор')).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: 'Открыть' }),
     ).not.toBeInTheDocument()
@@ -246,14 +276,16 @@ describe('AgentsApp', () => {
       name: 'Диалоги агента',
     })
 
-    const dialogButtons = within(dialogsList).getAllByRole('button')
-    const dialogNames = dialogButtons.map((button) => button.textContent)
+    expect(within(dialogsList).getByText('Свежий диалог')).toBeInTheDocument()
+    expect(within(dialogsList).getByText('Старый диалог')).toBeInTheDocument()
 
-    expect(dialogNames[0]).toContain('Свежий диалог')
-    expect(dialogNames[1]).toContain('Старый диалог')
+    const dialogButtons = within(dialogsList).getAllByRole('button')
+    const dialogTexts = dialogButtons.map((button) => button.textContent)
+
+    expect(dialogTexts).toEqual(['Проверь сборку', 'Обсудили релиз'])
 
     await user.click(
-      within(dialogsList).getByRole('button', { name: /Старый диалог/ }),
+      within(dialogsList).getByRole('button', { name: 'Обсудили релиз' }),
     )
 
     expect(openSystemApp).toHaveBeenCalledTimes(1)
@@ -349,6 +381,7 @@ describe('AgentsApp', () => {
 
     await screen.findAllByText('Первый агент')
     await user.click(screen.getByRole('button', { name: /Локальный агент/ }))
+    await user.click(screen.getByRole('button', { name: 'Настройки агента' }))
     await user.click(
       screen.getByRole('button', { name: 'Настроить конфигурацию' }),
     )
@@ -464,6 +497,7 @@ describe('AgentsApp', () => {
     await screen.findAllByText('Локальный агент')
 
     await user.click(screen.getByRole('button', { name: /Локальный агент/ }))
+    await user.click(screen.getByRole('button', { name: 'Настройки агента' }))
     await user.click(screen.getByRole('button', { name: 'Изменить' }))
     expect(screen.getByLabelText('Имя агента')).toHaveValue('Локальный агент')
 
@@ -528,6 +562,7 @@ describe('AgentsApp', () => {
     await screen.findAllByText('Локальный агент')
 
     await user.click(screen.getByRole('button', { name: /Локальный агент/ }))
+    await user.click(screen.getByRole('button', { name: 'Настройки агента' }))
     await user.click(screen.getByRole('button', { name: 'Удалить' }))
 
     const dialog = screen.getByRole('dialog', { name: 'Удалить агента?' })
@@ -583,6 +618,178 @@ describe('AgentsApp', () => {
       expect(mockedCreateAgent).toHaveBeenCalledWith({
         name: 'ИИ-Агент',
         configId: 'config-new',
+      })
+    })
+  })
+
+  it('создаёт агента с изменённой главной настройкой из пустого состояния', async () => {
+    mockedFetchAgents
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([createdAgent])
+    mockedFetchSchema.mockResolvedValue(quickSchema)
+    mockedCreateAgent.mockResolvedValue(createdAgent)
+
+    const user = userEvent.setup()
+    render(<AgentsApp />)
+
+    expect(
+      (await screen.findAllByText('Ни один агент ещё не настроен.')).length,
+    ).toBeGreaterThan(0)
+
+    await user.click(await screen.findByLabelText('Командная оболочка'))
+    await user.click(screen.getByRole('button', { name: 'Создать агента' }))
+
+    await waitFor(() => {
+      expect(mockedCreateAgent).toHaveBeenCalledWith({
+        name: 'ИИ-Агент',
+        configId: 'config-main',
+        settings: { features: { shell_tool: false } },
+      })
+    })
+  })
+
+  it('переключает вид карточки шестерёнкой и возвращает диалоги при смене агента', async () => {
+    const user = userEvent.setup()
+    render(<AgentsApp />)
+
+    expect(
+      await screen.findByRole('list', { name: 'Диалоги агента' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Идентификатор')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Настройки агента' }))
+
+    expect(screen.getByText('Идентификатор')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('list', { name: 'Диалоги агента' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Локальный агент/ }))
+
+    expect(
+      await screen.findByRole('list', { name: 'Диалоги агента' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Идентификатор')).not.toBeInTheDocument()
+  })
+
+  it('сворачивает длинное превью диалога и раскрывает его по кнопке', async () => {
+    const longPreview = 'Очень длинное первое сообщение диалога. '
+      .repeat(10)
+      .trim()
+
+    mockedFetchAgentDialogs.mockResolvedValue([
+      { ...oldDialog, preview: longPreview },
+    ])
+
+    const user = userEvent.setup()
+    render(<AgentsApp />)
+
+    const dialogsList = await screen.findByRole('list', {
+      name: 'Диалоги агента',
+    })
+
+    expect(
+      within(dialogsList).getByText(`${longPreview.slice(0, 200)}…`),
+    ).toBeInTheDocument()
+
+    await user.click(
+      within(dialogsList).getByRole('button', { name: 'Показать полностью' }),
+    )
+
+    expect(within(dialogsList).getByText(longPreview)).toBeInTheDocument()
+  })
+
+  it('сбрасывает прокрутку правой колонки при выборе другого агента', async () => {
+    const user = userEvent.setup()
+    render(<AgentsApp />)
+
+    await screen.findAllByText('Первый агент')
+
+    const main = screen.getByRole('region', { name: 'Выбранный агент' })
+    main.scrollTop = 240
+    expect(main.scrollTop).toBe(240)
+
+    await user.click(screen.getByRole('button', { name: /Локальный агент/ }))
+
+    expect(main.scrollTop).toBe(0)
+  })
+
+  it('показывает быстрые настройки на шаге новой конфигурации мастера', async () => {
+    mockedFetchSchema.mockResolvedValue(quickSchema)
+    const user = userEvent.setup()
+    render(<AgentsApp />)
+    await screen.findAllByText('Первый агент')
+
+    await user.click(screen.getByRole('button', { name: 'Создать' }))
+    fireEvent.change(screen.getByLabelText('Имя агента'), {
+      target: { value: 'Писатель' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Далее' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Создать новую конфигурацию' }),
+    )
+
+    const shell = await screen.findByLabelText('Командная оболочка')
+    expect(shell).toBeChecked()
+    await user.click(shell)
+    expect(shell).not.toBeChecked()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Создать конфигурацию и продолжить' }),
+    )
+
+    await waitFor(() => {
+      expect(mockedCreateConfig).toHaveBeenCalledWith(
+        expect.objectContaining({
+          config: { ...mainConfig.config, features: { shell_tool: false } },
+        }),
+      )
+    })
+  })
+
+  it('показывает быстрые настройки на шаге индивидуальных настроек мастера', async () => {
+    mockedFetchSchema.mockResolvedValue(quickSchema)
+    const user = userEvent.setup()
+    render(<AgentsApp />)
+    await screen.findAllByText('Первый агент')
+
+    await user.click(screen.getByRole('button', { name: 'Создать' }))
+    fireEvent.change(screen.getByLabelText('Имя агента'), {
+      target: { value: 'Писатель' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Далее' }))
+    await user.click(screen.getByRole('button', { name: 'Далее' }))
+
+    expect(await screen.findByText('Проверьте настройки')).toBeInTheDocument()
+    await user.click(screen.getByLabelText('Командная оболочка'))
+    await user.click(screen.getByRole('button', { name: 'Создать агента' }))
+
+    await waitFor(() => {
+      expect(mockedCreateAgent).toHaveBeenCalledWith({
+        name: 'Писатель',
+        configId: 'config-main',
+        settings: { features: { shell_tool: false } },
+      })
+    })
+  })
+
+  it('сохраняет главную настройку выбранного агента', async () => {
+    mockedFetchSchema.mockResolvedValue(quickSchema)
+
+    const user = userEvent.setup()
+    render(<AgentsApp />)
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Настройки агента' }),
+    )
+
+    const shell = await screen.findByLabelText('Командная оболочка')
+    expect(shell).toBeChecked()
+    await user.click(shell)
+
+    await waitFor(() => {
+      expect(mockedUpdateAgent).toHaveBeenCalledWith(mainAgent.id, {
+        settings: { features: { shell_tool: false } },
       })
     })
   })

@@ -2,6 +2,8 @@ import type React from 'react'
 import { useCallback, useId } from 'react'
 import type { ChangeEvent } from 'react'
 
+import { TriStateCheckbox } from '@local-ai/ui-kit'
+
 import type {
   AgentConfigFieldSchema,
   AgentConfigValue,
@@ -21,6 +23,7 @@ import {
   AgentConfigEditorConfigFieldSelectStyled,
   AgentConfigEditorConfigFieldStyled,
   AgentConfigEditorConfigFieldTextareaStyled,
+  AgentConfigEditorConfigFieldWarningStyled,
 } from './index.styles'
 
 /** Преобразует значение поля в строку для ввода. */
@@ -92,7 +95,9 @@ export const AgentConfigEditorConfigField: React.FC<AgentConfigFieldProps> = ({
   const value = getConfigValue(document, field.path)
   const textValue = valueToText(value)
   const inheritedValue =
-    defaults === undefined ? undefined : getConfigValue(defaults, field.path)
+    defaults === undefined
+      ? field.default
+      : (getConfigValue(defaults, field.path) ?? field.default)
 
   const inheritedText = formatInheritedValue(inheritedValue, field)
 
@@ -138,31 +143,22 @@ export const AgentConfigEditorConfigField: React.FC<AgentConfigFieldProps> = ({
     [applyValue],
   )
 
-  /** Обрабатывает переключение булевой настройки. */
-  const handleCheckedChange = useCallback(
-    (event: ChangeEvent<HTMLInputElement>): void => {
-      applyValue(event.target.checked)
-    },
-    [applyValue],
-  )
-
-  const booleanChecked = value === true
-
   return (
     <AgentConfigEditorConfigFieldStyled>
       {field.type === 'boolean' ? (
         <AgentConfigEditorConfigFieldCheckboxRowStyled>
-          <input
-            aria-describedby={descriptionId}
-            checked={booleanChecked}
-            disabled={disabled}
+          <TriStateCheckbox
+            describedBy={descriptionId}
+            defaultValue={
+              typeof inheritedValue === 'boolean' ? inheritedValue : undefined
+            }
             id={inputId}
-            onChange={handleCheckedChange}
-            type="checkbox"
-          />
-          <AgentConfigEditorConfigFieldLabelStyled htmlFor={inputId}>
+            isDisabled={disabled}
+            onChange={applyValue}
+            value={typeof value === 'boolean' ? value : undefined}
+          >
             {field.label}
-          </AgentConfigEditorConfigFieldLabelStyled>
+          </TriStateCheckbox>
           <AgentConfigEditorConfigFieldPathStyled>
             {field.path.join('.')}
           </AgentConfigEditorConfigFieldPathStyled>
@@ -248,6 +244,11 @@ export const AgentConfigEditorConfigField: React.FC<AgentConfigFieldProps> = ({
         {field.description}
         {field.type === 'list' ? ' · по одному значению в строке' : ''}
       </AgentConfigEditorConfigFieldDescriptionStyled>
+      {field.warning === undefined ? null : (
+        <AgentConfigEditorConfigFieldWarningStyled role="note">
+          {field.warning}
+        </AgentConfigEditorConfigFieldWarningStyled>
+      )}
       {value === undefined && inheritedText !== undefined ? (
         <AgentConfigEditorConfigFieldInheritedStyled>
           {defaultsLabel}: {inheritedText}

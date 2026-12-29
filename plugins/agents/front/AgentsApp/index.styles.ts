@@ -22,24 +22,32 @@ export const AgentsAppHeaderStyled = styled.header`
   gap: 0.25rem;
 `
 
-/** Формирует основную область списка и деталей агента. */
+/** Формирует основную область списка и деталей агента: колонки прокручиваются независимо. */
 export const AgentsAppBodyStyled = styled.div`
   display: grid;
   min-height: 0;
   flex: 1;
   gap: 1rem;
+  overflow-y: auto;
 
   @media (min-width: 48em) {
     grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
   }
 `
 
-/** Формирует правую панель выбранного агента или формы. */
+/** Формирует прокручиваемую правую панель выбранного агента или формы. */
 export const AgentsAppMainStyled = styled.div`
   display: grid;
   min-width: 0;
   align-content: start;
   gap: 0.85rem;
+
+  @media (min-width: 48em) {
+    min-height: 0;
+    overflow-y: auto;
+  }
 `
 
 /** Показывает ошибку операции со списком агентов. */
@@ -70,7 +78,7 @@ export const AgentsAppStyled = styled.div`
   min-height: 0;
   flex-direction: column;
   gap: 0.85rem;
-  overflow-y: auto;
+  overflow: hidden;
   padding: clamp(0.9rem, 3vw, 1.5rem);
   background: var(--local-ai-color-surface);
 `

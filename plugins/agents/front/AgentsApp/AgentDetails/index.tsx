@@ -1,21 +1,19 @@
+import { Settings } from 'lucide-react'
 import type React from 'react'
-import { useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import { Button } from '@local-ai/ui-kit'
 
 import type { AgentsAppAgentDetailsProps } from '../interfaces'
 import { AgentsAppAgentDetailsDialogs } from './Dialogs'
+import { AgentsAppAgentDetailsSettings } from './Settings'
 import {
-  AgentsAppAgentDetailsActionsStyled,
   AgentsAppAgentDetailsHeaderStyled,
-  AgentsAppAgentDetailsListStyled,
   AgentsAppAgentDetailsNameStyled,
   AgentsAppAgentDetailsStyled,
-  AgentsAppAgentDetailsTermStyled,
-  AgentsAppAgentDetailsValueStyled,
 } from './index.styles'
 
-/** Отображает свойства, диалоги и управление выбранным агентом. */
+/** Отображает выбранного агента: диалоги и настройки, переключаемые шестерёнкой. */
 export const AgentsAppAgentDetails: React.FC<AgentsAppAgentDetailsProps> = ({
   agent,
   dialogsState,
@@ -25,21 +23,19 @@ export const AgentsAppAgentDetails: React.FC<AgentsAppAgentDetailsProps> = ({
   onOpenConfig,
   onEdit,
   onDelete,
+  onChangeSettings,
 }) => {
-  /** Открывает форму редактирования выбранного агента. */
-  const handleEdit = useCallback((): void => {
-    onEdit(agent.id)
-  }, [agent.id, onEdit])
+  const [showSettings, setShowSettings] = useState(false)
 
-  /** Запрашивает удаление выбранного агента. */
-  const handleDelete = useCallback((): void => {
-    onDelete(agent.id)
-  }, [agent.id, onDelete])
+  /** Возвращает к диалогам при выборе другого агента. */
+  useEffect(() => {
+    setShowSettings(false)
+  }, [agent.id])
 
-  /** Открывает приложение конфигураций на назначенной агенту конфигурации. */
-  const handleOpenConfig = useCallback((): void => {
-    onOpenConfig(agent.configId)
-  }, [agent.configId, onOpenConfig])
+  /** Переключает вид карточки между диалогами и настройками. */
+  const handleToggleSettings = useCallback((): void => {
+    setShowSettings((value) => !value)
+  }, [])
 
   return (
     <AgentsAppAgentDetailsStyled>
@@ -47,46 +43,31 @@ export const AgentsAppAgentDetails: React.FC<AgentsAppAgentDetailsProps> = ({
         <AgentsAppAgentDetailsNameStyled>
           {agent.name}
         </AgentsAppAgentDetailsNameStyled>
+        <Button
+          aria-expanded={showSettings}
+          aria-label="Настройки агента"
+          icon={<Settings aria-hidden="true" />}
+          onPress={handleToggleSettings}
+          size="small"
+          variant={showSettings ? 'primary' : 'default'}
+        />
       </AgentsAppAgentDetailsHeaderStyled>
-      <AgentsAppAgentDetailsActionsStyled>
-        <Button onPress={handleEdit} size="small">
-          Изменить
-        </Button>
-        <Button onPress={handleOpenConfig} size="small">
-          Настроить конфигурацию
-        </Button>
-        <Button onPress={handleDelete} size="small" variant="danger">
-          Удалить
-        </Button>
-      </AgentsAppAgentDetailsActionsStyled>
-      <AgentsAppAgentDetailsListStyled>
-        <AgentsAppAgentDetailsTermStyled>
-          Идентификатор
-        </AgentsAppAgentDetailsTermStyled>
-        <AgentsAppAgentDetailsValueStyled>
-          {agent.id}
-        </AgentsAppAgentDetailsValueStyled>
-        <AgentsAppAgentDetailsTermStyled>
-          Конфигурация
-        </AgentsAppAgentDetailsTermStyled>
-        <AgentsAppAgentDetailsValueStyled>
-          {agent.configName}
-        </AgentsAppAgentDetailsValueStyled>
-        <AgentsAppAgentDetailsTermStyled>
-          Индивидуальные настройки
-        </AgentsAppAgentDetailsTermStyled>
-        <AgentsAppAgentDetailsValueStyled>
-          {Object.keys(agent.settings ?? {}).length === 0
-            ? 'Нет — используются настройки конфигурации'
-            : `Заданы (${String(Object.keys(agent.settings ?? {}).length)})`}
-        </AgentsAppAgentDetailsValueStyled>
-      </AgentsAppAgentDetailsListStyled>
-      <AgentsAppAgentDetailsDialogs
-        dialogsState={dialogsState}
-        onNewDialog={onNewDialog}
-        onOpenDialog={onOpenDialog}
-        onRetry={onRetryDialogs}
-      />
+      {showSettings ? (
+        <AgentsAppAgentDetailsSettings
+          agent={agent}
+          onChangeSettings={onChangeSettings}
+          onDelete={onDelete}
+          onEdit={onEdit}
+          onOpenConfig={onOpenConfig}
+        />
+      ) : (
+        <AgentsAppAgentDetailsDialogs
+          dialogsState={dialogsState}
+          onNewDialog={onNewDialog}
+          onOpenDialog={onOpenDialog}
+          onRetry={onRetryDialogs}
+        />
+      )}
     </AgentsAppAgentDetailsStyled>
   )
 }

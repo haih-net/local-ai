@@ -13,6 +13,11 @@ export { Button } from './ui/Button'
 export type { ButtonProps } from './ui/Button/interfaces'
 export { Checkbox } from './ui/Checkbox'
 export type { CheckboxProps } from './ui/Checkbox/interfaces'
+export { ExpandableText } from './ui/ExpandableText'
+export type {
+  ExpandableTextProps,
+  ExpandableTextTone,
+} from './ui/ExpandableText/interfaces'
 export { DesktopShortcut } from './ui/DesktopShortcut'
 export { Markdown } from './ui/Markdown'
 export { MarkdownEditor } from './ui/Markdown/Editor'
@@ -26,6 +31,8 @@ export { Tabs } from './ui/Tabs'
 export type { TabsItem, TabsProps } from './ui/Tabs/interfaces'
 export { Taskbar } from './ui/Taskbar'
 export { TaskbarButton } from './ui/Taskbar/Button'
+export { TriStateCheckbox } from './ui/TriStateCheckbox'
+export type { TriStateCheckboxProps } from './ui/TriStateCheckbox/interfaces'
 export { Window } from './ui/Window'
 export type { WindowPosition, WindowSize } from './ui/Window/interfaces'
 

@@ -30,6 +30,11 @@ const dialogs: readonly AgentDialogSummary[] = [
   },
 ]
 
+const longPreview =
+  'Сделай разбор первичного запуска: что попадает в контекст модели, какие инструменты доступны и как отключить лишнее. '.repeat(
+    4,
+  )
+
 const meta = {
   title: 'Агенты/Карточка агента',
   component: AgentsAppAgentDetails,
@@ -42,11 +47,31 @@ const meta = {
     onOpenConfig: () => undefined,
     onEdit: () => undefined,
     onDelete: () => undefined,
+    onChangeSettings: () => undefined,
   },
 } satisfies Meta<typeof AgentsAppAgentDetails>
 
 /** Диалоги агента загружены и отсортированы по дате обновления. */
 export const ДиалогиЗагружены: StoryObj<typeof meta> = {}
+
+/** Длинное превью диалога свёрнуто и раскрывается кнопкой «Показать полностью». */
+export const ДлинноеПревью: StoryObj<typeof meta> = {
+  args: {
+    dialogsState: {
+      status: 'ready',
+      dialogs: [
+        {
+          id: 'dialog-long',
+          title: null,
+          preview: longPreview,
+          createdAt: '2026-12-27T10:00:00.000Z',
+          updatedAt: '2026-12-27T10:00:00.000Z',
+        },
+        ...dialogs,
+      ],
+    },
+  },
+}
 
 /** Пока идёт запрос списка диалогов агента. */
 export const ДиалогиЗагружаются: StoryObj<typeof meta> = {

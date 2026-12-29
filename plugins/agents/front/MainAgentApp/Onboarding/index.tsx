@@ -5,14 +5,18 @@ import { useCallback, useState } from 'react'
 import { openSystemApp } from '@local-ai/plugin-contracts/front'
 import { Button } from '@local-ai/ui-kit'
 
+import { AgentQuickSettings } from '../../AgentQuickSettings'
 import { AgentWizard } from '../../AgentWizard'
 import { createDefaultAgent } from '../../api/defaultAgent'
+import type { AgentConfigDocument } from '../../api/contracts'
+import { GLOBAL_CONFIG_FOLDER } from '../../configFolder'
 import type { MainAgentOnboardingProps } from '../interfaces'
 import {
   MainAgentAppOnboardingActionsStyled,
   MainAgentAppOnboardingDescriptionStyled,
   MainAgentAppOnboardingErrorStyled,
   MainAgentAppOnboardingIconStyled,
+  MainAgentAppOnboardingQuickSettingsStyled,
   MainAgentAppOnboardingStyled,
   MainAgentAppOnboardingTitleStyled,
 } from './index.styles'
@@ -26,6 +30,7 @@ export const MainAgentAppOnboarding: React.FC<MainAgentOnboardingProps> = ({
   const [isWizardOpen, setIsWizardOpen] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
   const [error, setError] = useState<string>()
+  const [settings, setSettings] = useState<AgentConfigDocument>({})
 
   /** Открывает пошаговый мастер расширенной настройки. */
   const handleOpenWizard = useCallback((): void => {
@@ -42,7 +47,7 @@ export const MainAgentAppOnboarding: React.FC<MainAgentOnboardingProps> = ({
   const handleCreateDefault = useCallback((): void => {
     setIsCreating(true)
     setError(undefined)
-    void createDefaultAgent()
+    void createDefaultAgent(settings)
       .then((agent) => onCreated(agent))
       .catch((reason: unknown) => {
         setError(
@@ -52,7 +57,7 @@ export const MainAgentAppOnboarding: React.FC<MainAgentOnboardingProps> = ({
         )
       })
       .finally(() => setIsCreating(false))
-  }, [onCreated])
+  }, [onCreated, settings])
 
   /** Открывает приложение управления агентами. */
   const handleOpenAgents = useCallback((): void => {
@@ -90,6 +95,14 @@ export const MainAgentAppOnboarding: React.FC<MainAgentOnboardingProps> = ({
           {error}
         </MainAgentAppOnboardingErrorStyled>
       )}
+      <MainAgentAppOnboardingQuickSettingsStyled>
+        <AgentQuickSettings
+          disabled={isCreating}
+          folder={GLOBAL_CONFIG_FOLDER}
+          onChange={setSettings}
+          settings={settings}
+        />
+      </MainAgentAppOnboardingQuickSettingsStyled>
       <MainAgentAppOnboardingActionsStyled>
         <Button
           isDisabled={isCreating}

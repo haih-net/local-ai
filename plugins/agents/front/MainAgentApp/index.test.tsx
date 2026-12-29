@@ -1048,6 +1048,52 @@ describe('MainAgentApp', () => {
     expect(await screen.findByText('Первый агент')).toBeInTheDocument()
   })
 
+  it('создаёт агента из онбординга с изменённой главной настройкой', async () => {
+    mockedFetchAgents.mockResolvedValue([])
+    mockedCreateAgent.mockResolvedValue(mainAgent)
+    mockedFetchSchema.mockResolvedValue({
+      ...configSchema,
+      groups: [
+        ...configSchema.groups,
+        {
+          id: 'tools',
+          title: 'Инструменты',
+          description: 'Набор инструментов агента',
+          fields: [
+            {
+              path: ['features', 'shell_tool'],
+              label: 'Командная оболочка',
+              description: 'Запуск команд',
+              type: 'boolean',
+              default: true,
+              quick: true,
+            },
+          ],
+        },
+      ],
+    })
+
+    const user = userEvent.setup()
+    render(<MainAgentApp />)
+
+    expect(
+      await screen.findByText('Ни один агент ещё не настроен'),
+    ).toBeInTheDocument()
+
+    const shell = await screen.findByLabelText('Командная оболочка')
+    expect(shell).toBeChecked()
+    await user.click(shell)
+    await user.click(screen.getByRole('button', { name: 'Да, создать' }))
+
+    await waitFor(() => {
+      expect(mockedCreateAgent).toHaveBeenCalledWith({
+        name: 'ИИ-Агент',
+        configId: 'config-main',
+        settings: { features: { shell_tool: false } },
+      })
+    })
+  })
+
   it('создаёт агента с готовой конфигурацией кнопкой «Да, создать»', async () => {
     mockedFetchAgents.mockResolvedValue([])
     mockedFetchConfigs.mockResolvedValue([])

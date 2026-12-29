@@ -1,3 +1,5 @@
+import type { AgentConfigValue } from './agentConfig'
+
 /** Тип элемента формы настроек агента. */
 export type AgentConfigFieldType =
   | 'text'
@@ -24,6 +26,12 @@ export interface AgentConfigFieldSchema {
   readonly type: AgentConfigFieldType
   readonly options?: readonly AgentConfigOption[]
   readonly placeholder?: string
+  /** Значение по умолчанию для формы: показывается, пока ключ не выбран явно. */
+  readonly default?: AgentConfigValue
+  /** Показывать поле в простой форме «Контекст и инструменты». */
+  readonly quick?: boolean
+  /** Предупреждение под полем в расширенной форме. */
+  readonly warning?: string
 }
 
 /** Группа полей формы, объединённых смыслом «Общие», «Доступы» и т.п. */
@@ -287,8 +295,11 @@ export const agentConfigSchema: AgentConfigSchema = {
         {
           path: ['features', 'shell_tool'],
           label: 'Командная оболочка',
-          description: 'Доступ к инструментам запуска команд',
+          description:
+            'Инструменты запуска команд exec_command и write_stdin; без них агент отвечает только текстом',
           type: 'boolean',
+          default: false,
+          quick: true,
         },
         {
           path: ['features', 'goals'],
@@ -297,10 +308,13 @@ export const agentConfigSchema: AgentConfigSchema = {
           type: 'boolean',
         },
         {
-          path: ['features', 'multi_agent'],
-          label: 'Мультиагентность',
-          description: 'Инструменты запуска и управления подагентами',
+          path: ['agents', 'enabled'],
+          label: 'Мультиагентность (субагенты)',
+          description:
+            'Инструменты запуска и управления субагентами; по умолчанию выключены',
           type: 'boolean',
+          warning:
+            'Крайне не рекомендуется включать: субагенты расходуют много ресурсов и токенов, а их работа менее прозрачна и эффективна.',
         },
         {
           path: ['features', 'view_image'],
@@ -313,6 +327,7 @@ export const agentConfigSchema: AgentConfigSchema = {
           label: 'Пауза',
           description: 'Инструмент ожидания между действиями',
           type: 'boolean',
+          default: true,
         },
       ],
     },
@@ -327,6 +342,8 @@ export const agentConfigSchema: AgentConfigSchema = {
           description:
             'Автоматически добавлять список доступных скилов в запрос',
           type: 'boolean',
+          default: true,
+          quick: true,
         },
         {
           path: ['features', 'omit_skill_descriptions'],
@@ -459,9 +476,11 @@ export const agentSettingsSchema: AgentConfigSchema = {
   collections: [],
 }
 
-/** Шаблон config.toml для нового агента с пояснениями к настройкам. */
+/** Шаблон config.toml для нового агента: минимальный контекст и инструменты. */
 export const defaultAgentConfigText = `# Рабочая конфигурация Codex с провайдером Polza.ai.
 # Ключ берётся из переменной окружения POLZA_API_KEY.
+# Шаблон собран под минимальный контекст: модель не получает лишних инструкций,
+# скилов, инструментов и плагинов, пока их не включат в настройках агента.
 
 model = "deepseek/deepseek-v4.1-flash-1214"
 model_provider = "polza"
@@ -485,24 +504,41 @@ include_permissions_instructions = false
 # Не загружать проектные AGENTS.md; глобальные $CODEX_HOME/AGENTS.md остаются.
 project_doc_max_bytes = 0
 
-# Живой веб-поиск.
-web_search = "live"
+# Не добавлять в запрос сведения об окружении запуска.
+include_environment_context = false
+
+# Веб-поиск выключен.
+web_search = "disabled"
 
 [sandbox_workspace_write]
 # Сеть доступна и в режиме песочницы workspace-write.
 network_access = true
 
 [skills]
-# Автоматически добавлять каталог скилов в контекст модели.
+# Добавлять каталог скилов в контекст модели.
 include_instructions = true
 
+[agents]
+# Мультиагентность (субагенты) выключена: крайне не рекомендуется.
+enabled = false
+
 [features]
+# Командная оболочка выключена: инструменты exec_command и write_stdin не подключаются.
+shell_tool = false
 # Показывать в каталоге скилов описания, а не только имена и пути.
 omit_skill_descriptions = false
+# Просмотр изображений выключен.
+view_image = false
+# Цели выключены.
+goals = false
+# Пауза включена по умолчанию.
+sleep_tool = true
+# Плагины выключены: каталог плагинов не синхронизируется и не попадает в контекст.
+plugins = false
 
 [tools.experimental_request_user_input]
-# Разрешить агенту задавать уточняющие вопросы.
-enabled = true
+# Не разрешать агенту задавать уточняющие вопросы.
+enabled = false
 
 [model_providers.polza]
 name = "Polza.ai"

@@ -1,5 +1,7 @@
 import type React from 'react'
 
+import { ExpandableText } from '@local-ai/ui-kit'
+
 import type { ActivityItem, ActivityRequest } from '../../activity/interfaces'
 import { isActiveActivityStatus } from '../../activity/activityModel'
 import { formatJsonValue, readJsonString } from '../../api/payload'
@@ -14,7 +16,6 @@ import {
 import { useRequestActions } from './hooks/useRequestActions'
 import { TaskManagerRequestCardActions } from './Actions'
 import { TaskManagerRequestCardInteraction } from './Interaction'
-import { TaskManagerRequestCardText } from './Text'
 import type { TaskManagerRequestCardProps } from './interfaces'
 import {
   TaskManagerRequestCardActionsErrorStyled,
@@ -180,7 +181,7 @@ export const TaskManagerRequestCard: React.FC<TaskManagerRequestCardProps> = ({
           <TaskManagerRequestCardLabelStyled>
             Запрос
           </TaskManagerRequestCardLabelStyled>
-          <TaskManagerRequestCardText text={request.prompt} />
+          <ExpandableText text={request.prompt} />
         </TaskManagerRequestCardPromptStyled>
       ) : null}
 
@@ -235,7 +236,7 @@ export const TaskManagerRequestCard: React.FC<TaskManagerRequestCardProps> = ({
                       </TaskManagerRequestCardItemStatusStyled>
                     </TaskManagerRequestCardItemHeaderStyled>
                     {details.length > 0 ? (
-                      <TaskManagerRequestCardText text={details} />
+                      <ExpandableText text={details} />
                     ) : null}
                   </TaskManagerRequestCardItemStyled>
                 )
@@ -255,7 +256,7 @@ export const TaskManagerRequestCard: React.FC<TaskManagerRequestCardProps> = ({
           <TaskManagerRequestCardLabelStyled>
             Итог
           </TaskManagerRequestCardLabelStyled>
-          <TaskManagerRequestCardText limit={200} text={request.result ?? ''} />
+          <ExpandableText limit={200} text={request.result ?? ''} />
         </TaskManagerRequestCardResultStyled>
       ) : null}
 

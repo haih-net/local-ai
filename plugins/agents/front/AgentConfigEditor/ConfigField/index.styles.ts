@@ -28,6 +28,13 @@ export const AgentConfigEditorConfigFieldDescriptionStyled = styled.span`
   line-height: 1.35;
 `
 
+/** Показывает предупреждение о нежелательной настройке. */
+export const AgentConfigEditorConfigFieldWarningStyled = styled.span`
+  color: var(--local-ai-color-danger);
+  font-size: 0.74rem;
+  line-height: 1.35;
+`
+
 /** Показывает унаследованное или дефолтное значение пустого поля. */
 export const AgentConfigEditorConfigFieldInheritedStyled = styled.span`
   color: var(--local-ai-color-text-muted);

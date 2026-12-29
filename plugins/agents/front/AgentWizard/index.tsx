@@ -3,7 +3,9 @@ import { useCallback } from 'react'
 
 import { Button } from '@local-ai/ui-kit'
 
+import type { AgentConfigDocument } from '../api/contracts'
 import { AgentConfigEditor } from '../AgentConfigEditor'
+import { AgentQuickSettings } from '../AgentQuickSettings'
 import { describeConfigFolder } from '../configFolder'
 import { describeConfigSummary } from '../configSummary'
 import { AgentWizardConfigCard } from './ConfigCard'
@@ -27,6 +29,9 @@ import {
   AgentWizardSummaryTermStyled,
   AgentWizardSummaryValueStyled,
 } from './index.styles'
+
+/** Пустой базовый документ: быстрая форма берёт значения только из схемы. */
+const EMPTY_CONFIG_DOCUMENT: AgentConfigDocument = {}
 
 const STEP_LABELS: readonly {
   readonly id: AgentWizardStep
@@ -190,6 +195,14 @@ export const AgentWizard: React.FC<AgentWizardProps> = ({
                   </AgentWizardErrorStyled>
                 )}
               </AgentWizardFieldStyled>
+              {wizard.editorValue?.mode === 'form' ? (
+                <AgentQuickSettings
+                  defaults={EMPTY_CONFIG_DOCUMENT}
+                  disabled={wizard.isSavingConfig}
+                  onChange={wizard.handleConfigDocumentChange}
+                  settings={wizard.editorValue.config}
+                />
+              ) : null}
               {wizard.schema !== undefined &&
               wizard.editorValue !== undefined ? (
                 <AgentConfigEditor
@@ -292,6 +305,16 @@ export const AgentWizard: React.FC<AgentWizardProps> = ({
                 конфигурации; заданное значение переопределяет конфигурацию и
                 отправляется агенту в запросе.
               </AgentWizardHintStyled>
+              {wizard.settingsEditorValue.mode === 'form' ? (
+                <AgentQuickSettings
+                  defaults={
+                    wizard.selectedConfig?.config ?? EMPTY_CONFIG_DOCUMENT
+                  }
+                  disabled={wizard.isSavingAgent}
+                  onChange={wizard.handleSettingsDocumentChange}
+                  settings={wizard.settingsEditorValue.config}
+                />
+              ) : null}
               <AgentConfigEditor
                 allowProviderCreate={false}
                 basicGroupIds={['model', 'general', 'access']}

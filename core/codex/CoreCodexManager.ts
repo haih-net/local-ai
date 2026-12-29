@@ -458,12 +458,16 @@ export class CoreCodexManager {
   ): CodexReadSession {
     let child: ChildProcessWithoutNullStreams
     try {
-      child = spawn(this.binary, ['app-server', '--listen', 'stdio://'], {
-        cwd: this.workingDirectory,
-        env: this.buildProcessEnvironment(agentId),
-        stdio: ['pipe', 'pipe', 'pipe'],
-        detached: process.platform !== 'win32',
-      })
+      child = spawn(
+        this.binary,
+        [...APP_SERVER_ARGS, ...FORCED_CODEX_CONFIG_ARGS],
+        {
+          cwd: this.workingDirectory,
+          env: this.buildProcessEnvironment(agentId),
+          stdio: ['pipe', 'pipe', 'pipe'],
+          detached: process.platform !== 'win32',
+        },
+      )
     } catch (error) {
       throw new Error(
         `Не удалось запустить Codex: ${error instanceof Error ? error.message : String(error)}`,
@@ -1423,23 +1427,33 @@ class CodexReadSession {
 /** Имя настройки Codex допускает вложенные пути через точку. */
 const CODEX_CONFIG_KEY_PATTERN = /^[A-Za-z0-9_.-]+$/
 
+/** Аргументы запуска app-server, общие для ходов и чтения данных. */
+const APP_SERVER_ARGS = ['app-server', '--listen', 'stdio://'] as const
+
+/**
+ * Переопределения `config.toml`, которые ядро передаёт Codex всегда и поверх
+ * любых настроек. Плагины отключены: их каталог синхронизируется Codex сам
+ * при старте app-server, а короткоживущий процесс не успевает его докачать.
+ */
+const FORCED_CODEX_CONFIG_ARGS = ['-c', 'features.plugins=false'] as const
+
 /** Собирает аргументы app-server, добавляя переопределения `config.toml` через `-c`. */
 function buildAppServerArgs(request: CoreCodexTurnRequest): string[] {
-  const args = ['app-server', '--listen', 'stdio://']
+  const args: string[] = [...APP_SERVER_ARGS]
   const config = request.config
-  if (config === undefined) {
-    return args
-  }
-  for (const key of Object.keys(config).sort()) {
-    const value = config[key]
-    if (value === undefined) {
-      continue
+  if (config !== undefined) {
+    for (const key of Object.keys(config).sort()) {
+      const value = config[key]
+      if (value === undefined) {
+        continue
+      }
+      if (!CODEX_CONFIG_KEY_PATTERN.test(key)) {
+        throw new Error(`Недопустимый ключ настройки Codex: ${key}`)
+      }
+      args.push('-c', `${key}=${formatConfigValue(value)}`)
     }
-    if (!CODEX_CONFIG_KEY_PATTERN.test(key)) {
-      throw new Error(`Недопустимый ключ настройки Codex: ${key}`)
-    }
-    args.push('-c', `${key}=${formatConfigValue(value)}`)
   }
+  args.push(...FORCED_CODEX_CONFIG_ARGS)
   return args
 }
 

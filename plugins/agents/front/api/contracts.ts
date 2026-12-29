@@ -143,6 +143,12 @@ export interface AgentConfigFieldSchema {
     | 'model'
   readonly options?: readonly AgentConfigOption[]
   readonly placeholder?: string
+  /** Значение по умолчанию для формы: показывается, пока ключ не выбран явно. */
+  readonly default?: AgentConfigValue
+  /** Показывать поле в простой форме «Контекст и инструменты». */
+  readonly quick?: boolean
+  /** Предупреждение под полем в расширенной форме. */
+  readonly warning?: string
 }
 
 /** Группа полей формы настроек. */

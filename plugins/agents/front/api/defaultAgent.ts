@@ -5,13 +5,19 @@ import {
   fetchAgentConfigDraft,
   fetchAgentConfigs,
 } from './agentConfigs'
-import type { AgentSummary, AgentConfiguration } from './contracts'
+import type {
+  AgentConfigDocument,
+  AgentSummary,
+  AgentConfiguration,
+} from './contracts'
 
 const DEFAULT_CONFIG_NAME = 'Основная конфигурация'
 const DEFAULT_AGENT_NAME = 'ИИ-Агент'
 
 /** Создаёт агента с готовой рабочей конфигурацией за одно действие. */
-export async function createDefaultAgent(): Promise<AgentSummary> {
+export async function createDefaultAgent(
+  settings: AgentConfigDocument = {},
+): Promise<AgentSummary> {
   const configurations = await fetchAgentConfigs()
 
   let configuration: AgentConfiguration | undefined =
@@ -30,5 +36,6 @@ export async function createDefaultAgent(): Promise<AgentSummary> {
   return createAgent({
     name: DEFAULT_AGENT_NAME,
     configId: configuration.id,
+    ...(Object.keys(settings).length === 0 ? {} : { settings }),
   })
 }

@@ -22,10 +22,19 @@ describe('Конфигурация агента', () => {
       sandbox_workspace_write: { network_access: true },
       include_permissions_instructions: false,
       project_doc_max_bytes: 0,
-      web_search: 'live',
+      include_environment_context: false,
+      web_search: 'disabled',
       skills: { include_instructions: true },
-      features: { omit_skill_descriptions: false },
-      tools: { experimental_request_user_input: { enabled: true } },
+      agents: { enabled: false },
+      features: {
+        shell_tool: false,
+        omit_skill_descriptions: false,
+        view_image: false,
+        goals: false,
+        sleep_tool: true,
+        plugins: false,
+      },
+      tools: { experimental_request_user_input: { enabled: false } },
       model_providers: {
         polza: {
           base_url: 'https://polza.ai/api/v1/',
@@ -35,10 +44,46 @@ describe('Конфигурация агента', () => {
     })
   })
 
+  it('выключает командную оболочку и не упоминает устаревший multi_agent', () => {
+    const document = parseAgentConfigText(defaultAgentConfigText)
+
+    expect(document.features).toHaveProperty('shell_tool', false)
+    expect(document.features).not.toHaveProperty('multi_agent')
+  })
+
   it('отключает проектные AGENTS.md в шаблоне нового агента', () => {
     const document = parseAgentConfigText(defaultAgentConfigText)
 
     expect(document.project_doc_max_bytes).toBe(0)
+  })
+
+  it('помечает главные настройки простой формы и предупреждает о субагентах', () => {
+    const fields = agentConfigSchema.groups.flatMap((group) => group.fields)
+    const quickPaths = fields
+      .filter((field) => field.quick === true)
+      .map((field) => field.path.join('.'))
+
+    expect(quickPaths).toEqual([
+      'features.shell_tool',
+      'skills.include_instructions',
+    ])
+
+    const multiAgent = fields.find(
+      (field) => field.path.join('.') === 'agents.enabled',
+    )
+
+    expect(multiAgent?.quick).toBeUndefined()
+    expect(multiAgent?.warning).toMatch(/не рекомендуется/i)
+
+    const defaults = new Map(
+      fields
+        .filter((field) => field.default !== undefined)
+        .map((field) => [field.path.join('.'), field.default]),
+    )
+
+    expect(defaults.get('features.shell_tool')).toBe(false)
+    expect(defaults.get('skills.include_instructions')).toBe(true)
+    expect(defaults.get('features.sleep_tool')).toBe(true)
   })
 
   it('сохраняет верхнеуровневые ключи выше секций при сериализации', () => {

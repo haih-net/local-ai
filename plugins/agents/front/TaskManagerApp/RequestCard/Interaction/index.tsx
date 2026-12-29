@@ -2,11 +2,10 @@ import type React from 'react'
 import { useCallback, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 
-import { Button } from '@local-ai/ui-kit'
+import { Button, ExpandableText } from '@local-ai/ui-kit'
 
 import { formatJsonValue } from '../../../api/payload'
 import { ACTIVITY_STATUS_LABELS } from '../../status'
-import { TaskManagerRequestCardText } from '../Text'
 import type { TaskManagerRequestCardInteractionProps } from '../interfaces'
 import {
   TaskManagerRequestCardInteractionActionsStyled,
@@ -81,7 +80,7 @@ export const TaskManagerRequestCardInteraction: React.FC<
           <TaskManagerRequestCardInteractionLabelStyled>
             {kind === 'input' ? 'Вопрос агента' : 'Запрошенное действие'}
           </TaskManagerRequestCardInteractionLabelStyled>
-          <TaskManagerRequestCardText text={interaction.text} />
+          <ExpandableText text={interaction.text} />
         </TaskManagerRequestCardInteractionFieldStyled>
       ) : null}
       {interaction.input === undefined ? null : (
@@ -89,9 +88,7 @@ export const TaskManagerRequestCardInteraction: React.FC<
           <TaskManagerRequestCardInteractionLabelStyled>
             Основание
           </TaskManagerRequestCardInteractionLabelStyled>
-          <TaskManagerRequestCardText
-            text={formatJsonValue(interaction.input)}
-          />
+          <ExpandableText text={formatJsonValue(interaction.input)} />
         </TaskManagerRequestCardInteractionFieldStyled>
       )}
       {!isWaiting ? null : kind === 'input' ? (

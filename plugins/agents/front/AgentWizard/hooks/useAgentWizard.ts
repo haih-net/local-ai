@@ -55,9 +55,11 @@ export interface AgentWizardController {
   readonly editorValue?: AgentConfigEditorValue
   readonly configIssues: readonly string[]
   readonly setEditorValue: (value: AgentConfigEditorValue) => void
+  readonly handleConfigDocumentChange: (config: AgentConfigDocument) => void
   readonly settingsSchema?: AgentConfigSchema
   readonly settingsEditorValue: AgentConfigEditorValue
   readonly setSettingsEditorValue: (value: AgentConfigEditorValue) => void
+  readonly handleSettingsDocumentChange: (config: AgentConfigDocument) => void
   readonly handleNameChange: (event: ChangeEvent<HTMLInputElement>) => void
   readonly handleConfigScopeGlobal: () => void
   readonly handleConfigScopeLocal: () => void
@@ -293,10 +295,36 @@ export function useAgentWizard({
     setConfigError(undefined)
   }, [])
 
+  /** Применяет значения простой формы к документу создаваемой конфигурации. */
+  const handleConfigDocumentChange = useCallback(
+    (config: AgentConfigDocument): void => {
+      setEditorValueState((current) =>
+        current === undefined || current.mode !== 'form'
+          ? current
+          : { mode: 'form', config, configText: current.configText },
+      )
+      setConfigError(undefined)
+    },
+    [],
+  )
+
   /** Запоминает изменения редактора индивидуальных настроек агента. */
   const setSettingsEditorValue = useCallback(
     (value: AgentConfigEditorValue): void => {
       setSettingsEditorValueState(value)
+      setAgentError(undefined)
+    },
+    [],
+  )
+
+  /** Применяет значения простой формы к документу индивидуальных настроек. */
+  const handleSettingsDocumentChange = useCallback(
+    (config: AgentConfigDocument): void => {
+      setSettingsEditorValueState((current) =>
+        current.mode !== 'form'
+          ? current
+          : { mode: 'form', config, configText: current.configText },
+      )
       setAgentError(undefined)
     },
     [],
@@ -474,8 +502,10 @@ export function useAgentWizard({
     ...(editorValue === undefined ? {} : { editorValue }),
     configIssues,
     setEditorValue,
+    handleConfigDocumentChange,
     settingsEditorValue,
     setSettingsEditorValue,
+    handleSettingsDocumentChange,
     handleNameChange,
     handleConfigScopeGlobal,
     handleConfigScopeLocal,

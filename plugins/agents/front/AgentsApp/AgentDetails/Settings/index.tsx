@@ -88,6 +88,7 @@ export const AgentsAppAgentDetailsSettings: React.FC<
       </AgentsAppAgentDetailsListStyled>
       <AgentQuickSettings
         configId={agent.configId}
+        isModeSwitchable
         onChange={handleSettingsChange}
         settings={settings}
       />

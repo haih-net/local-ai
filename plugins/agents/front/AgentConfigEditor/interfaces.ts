@@ -23,6 +23,8 @@ export interface AgentConfigEditorProps {
   readonly defaultsLabel?: string
   /** Группы, которые показывать сразу, без «Расширенных настроек». */
   readonly basicGroupIds?: readonly string[]
+  /** Показать все группы и коллекции сразу, без переключателя «Расширенные настройки». */
+  readonly isFullForm?: boolean
   /** Разрешать добавление нового провайдера в документ. */
   readonly allowProviderCreate?: boolean
 }

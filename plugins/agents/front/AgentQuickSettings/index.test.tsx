@@ -34,10 +34,14 @@ const schema: AgentConfigSchema = {
       description: 'Основные параметры',
       fields: [
         {
-          path: ['model'],
-          label: 'Модель',
-          description: 'Модель из каталога',
-          type: 'model',
+          path: ['web_search'],
+          label: 'Веб-поиск',
+          description: 'Поиск в интернете',
+          type: 'select',
+          options: [
+            { value: 'live', label: 'Живой поиск' },
+            { value: 'disabled', label: 'Отключён' },
+          ],
         },
       ],
     },
@@ -91,7 +95,8 @@ const Harness: React.FC<{
   readonly initial?: AgentConfigDocument
   readonly onChange: (settings: AgentConfigDocument) => void
   readonly configId?: string
-}> = ({ initial = {}, onChange, configId }) => {
+  readonly isModeSwitchable?: boolean
+}> = ({ initial = {}, onChange, configId, isModeSwitchable = false }) => {
   const [settings, setSettings] = useState<AgentConfigDocument>(initial)
   const handleChange = useCallback(
     (next: AgentConfigDocument): void => {
@@ -104,6 +109,7 @@ const Harness: React.FC<{
   return (
     <AgentQuickSettings
       configId={configId}
+      isModeSwitchable={isModeSwitchable}
       onChange={handleChange}
       settings={settings}
     />
@@ -130,9 +136,12 @@ describe('AgentQuickSettings', () => {
     expect(screen.getByLabelText('Каталог скилов в контексте')).toBeChecked()
     expect(screen.getByText('По умолчанию: выключено')).toBeInTheDocument()
     expect(screen.getByText('По умолчанию: включено')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Модель')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Веб-поиск')).not.toBeInTheDocument()
     expect(
       screen.queryByLabelText('Просмотр изображений'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Показать все настройки' }),
     ).not.toBeInTheDocument()
   })
 
@@ -158,6 +167,26 @@ describe('AgentQuickSettings', () => {
     await user.click(shell)
     expect(onChange).toHaveBeenLastCalledWith({})
     expect(shell).not.toBeChecked()
+  })
+
+  it('раскрывает полную форму и возвращает компактный вид', async () => {
+    const user = userEvent.setup()
+    render(<Harness isModeSwitchable onChange={vi.fn()} />)
+
+    await screen.findByLabelText('Командная оболочка')
+    await user.click(
+      screen.getByRole('button', { name: 'Показать все настройки' }),
+    )
+
+    expect(screen.getByLabelText('Веб-поиск')).toBeInTheDocument()
+    expect(screen.getByLabelText('Просмотр изображений')).toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Свернуть до главного' }),
+    )
+
+    expect(screen.queryByLabelText('Веб-поиск')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Командная оболочка')).toBeInTheDocument()
   })
 
   it('берёт значения по умолчанию из конфигурации агента по идентификатору', async () => {

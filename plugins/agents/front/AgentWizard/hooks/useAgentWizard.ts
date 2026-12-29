@@ -18,6 +18,7 @@ import type {
   AgentSummary,
 } from '../../api/contracts'
 import type { AgentConfigEditorValue } from '../../AgentConfigEditor/interfaces'
+import type { AgentConfigFormMode } from '../../AgentConfigForm/interfaces'
 import { parseConfigText } from '../../AgentConfigEditor/model'
 import type {
   AgentWizardMode,
@@ -55,11 +56,13 @@ export interface AgentWizardController {
   readonly editorValue?: AgentConfigEditorValue
   readonly configIssues: readonly string[]
   readonly setEditorValue: (value: AgentConfigEditorValue) => void
-  readonly handleConfigDocumentChange: (config: AgentConfigDocument) => void
+  readonly configFormMode: AgentConfigFormMode
+  readonly onConfigFormModeChange: (mode: AgentConfigFormMode) => void
   readonly settingsSchema?: AgentConfigSchema
   readonly settingsEditorValue: AgentConfigEditorValue
   readonly setSettingsEditorValue: (value: AgentConfigEditorValue) => void
-  readonly handleSettingsDocumentChange: (config: AgentConfigDocument) => void
+  readonly settingsFormMode: AgentConfigFormMode
+  readonly onSettingsFormModeChange: (mode: AgentConfigFormMode) => void
   readonly handleNameChange: (event: ChangeEvent<HTMLInputElement>) => void
   readonly handleConfigScopeGlobal: () => void
   readonly handleConfigScopeLocal: () => void
@@ -132,6 +135,13 @@ export function useAgentWizard({
     useState<AgentConfigEditorValue>(() =>
       settingsEditorValueFromDocument(agent?.settings ?? {}),
     )
+
+  const [configFormMode, setConfigFormMode] =
+    useState<AgentConfigFormMode>('compact')
+
+  const [settingsFormMode, setSettingsFormMode] = useState<AgentConfigFormMode>(
+    mode === 'edit' ? 'compact' : 'full',
+  )
 
   const [configIssues, setConfigIssues] = useState<readonly string[]>([])
   const [configError, setConfigError] = useState<string>()
@@ -295,15 +305,10 @@ export function useAgentWizard({
     setConfigError(undefined)
   }, [])
 
-  /** Применяет значения простой формы к документу создаваемой конфигурации. */
-  const handleConfigDocumentChange = useCallback(
-    (config: AgentConfigDocument): void => {
-      setEditorValueState((current) =>
-        current === undefined || current.mode !== 'form'
-          ? current
-          : { mode: 'form', config, configText: current.configText },
-      )
-      setConfigError(undefined)
+  /** Переключает форму создаваемой конфигурации между компактным и полным видом. */
+  const onConfigFormModeChange = useCallback(
+    (next: AgentConfigFormMode): void => {
+      setConfigFormMode(next)
     },
     [],
   )
@@ -317,15 +322,10 @@ export function useAgentWizard({
     [],
   )
 
-  /** Применяет значения простой формы к документу индивидуальных настроек. */
-  const handleSettingsDocumentChange = useCallback(
-    (config: AgentConfigDocument): void => {
-      setSettingsEditorValueState((current) =>
-        current.mode !== 'form'
-          ? current
-          : { mode: 'form', config, configText: current.configText },
-      )
-      setAgentError(undefined)
+  /** Переключает форму индивидуальных настроек между компактным и полным видом. */
+  const onSettingsFormModeChange = useCallback(
+    (next: AgentConfigFormMode): void => {
+      setSettingsFormMode(next)
     },
     [],
   )
@@ -502,10 +502,12 @@ export function useAgentWizard({
     ...(editorValue === undefined ? {} : { editorValue }),
     configIssues,
     setEditorValue,
-    handleConfigDocumentChange,
+    configFormMode,
+    onConfigFormModeChange,
     settingsEditorValue,
     setSettingsEditorValue,
-    handleSettingsDocumentChange,
+    settingsFormMode,
+    onSettingsFormModeChange,
     handleNameChange,
     handleConfigScopeGlobal,
     handleConfigScopeLocal,

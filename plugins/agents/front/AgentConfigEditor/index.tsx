@@ -32,18 +32,21 @@ export const AgentConfigEditor: React.FC<AgentConfigEditorProps> = ({
   defaults,
   defaultsLabel = 'По умолчанию',
   basicGroupIds = ['model'],
+  isFullForm = false,
   allowProviderCreate = true,
 }) => {
   const [error, setError] = useState<string>()
   const [showAdvanced, setShowAdvanced] = useState(false)
   const isFormMode = value.mode === 'form'
-  const basicGroups = schema.groups.filter((group) =>
-    basicGroupIds.includes(group.id),
-  )
+  const basicGroups = isFullForm
+    ? schema.groups
+    : schema.groups.filter((group) => basicGroupIds.includes(group.id))
 
-  const advancedGroups = schema.groups.filter(
-    (group) => !basicGroupIds.includes(group.id),
-  )
+  const advancedGroups = isFullForm
+    ? []
+    : schema.groups.filter((group) => !basicGroupIds.includes(group.id))
+
+  const isAdvancedVisible = isFullForm || showAdvanced
 
   const rawParseResult =
     value.mode === 'raw' ? parseConfigText(value.configText) : undefined
@@ -159,7 +162,8 @@ export const AgentConfigEditor: React.FC<AgentConfigEditorProps> = ({
               ))}
             </AgentConfigEditorGroupStyled>
           ))}
-          {advancedGroups.length > 0 || schema.collections.length > 0 ? (
+          {!isFullForm &&
+          (advancedGroups.length > 0 || schema.collections.length > 0) ? (
             <AgentConfigEditorAdvancedToggleStyled
               aria-expanded={showAdvanced}
               disabled={disabled}
@@ -171,7 +175,7 @@ export const AgentConfigEditor: React.FC<AgentConfigEditorProps> = ({
                 : 'Расширенные настройки'}
             </AgentConfigEditorAdvancedToggleStyled>
           ) : null}
-          {showAdvanced
+          {isAdvancedVisible
             ? advancedGroups.map((group) => (
                 <AgentConfigEditorGroupStyled key={group.id}>
                   <AgentConfigEditorGroupTitleStyled>
@@ -195,7 +199,7 @@ export const AgentConfigEditor: React.FC<AgentConfigEditorProps> = ({
                 </AgentConfigEditorGroupStyled>
               ))
             : null}
-          {showAdvanced && schema.collections.length > 0 ? (
+          {isAdvancedVisible && schema.collections.length > 0 ? (
             <>
               <AgentConfigEditorCollectionsTitleStyled>
                 Таблицы и коллекции

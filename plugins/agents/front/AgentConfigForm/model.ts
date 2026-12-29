@@ -4,13 +4,9 @@ import type {
   AgentConfigSchema,
   AgentConfigValue,
 } from '../api/contracts'
-import {
-  getConfigValue,
-  isConfigTable,
-  setConfigValue,
-} from '../AgentConfigEditor/model'
+import { isConfigTable, setConfigValue } from '../AgentConfigEditor/model'
 
-/** Возвращает поля схемы, которые показываются в простой форме. */
+/** Возвращает поля схемы, которые показываются в компактной форме. */
 export function quickFieldsOf(
   schema: AgentConfigSchema,
 ): readonly AgentConfigFieldSchema[] {
@@ -19,7 +15,7 @@ export function quickFieldsOf(
   )
 }
 
-/** Собирает значения полей, которые действуют, пока ключ не выбран явно. */
+/** Собирает значения по умолчанию для полей схемы. */
 export function schemaDefaultsOf(
   fields: readonly AgentConfigFieldSchema[],
 ): AgentConfigDocument {
@@ -34,11 +30,13 @@ export function schemaDefaultsOf(
 }
 
 /** Удаляет пустые вложенные таблицы, оставшиеся после сброса значений. */
-function pruneEmptyTables(document: AgentConfigDocument): AgentConfigDocument {
+export function pruneConfigDocument(
+  document: AgentConfigDocument,
+): AgentConfigDocument {
   const result: Record<string, AgentConfigValue> = {}
   for (const [key, value] of Object.entries(document)) {
     if (isConfigTable(value)) {
-      const nested = pruneEmptyTables(value)
+      const nested = pruneConfigDocument(value)
       if (Object.keys(nested).length === 0) {
         continue
       }
@@ -65,24 +63,4 @@ export function mergeConfigDocuments(
     result[key] = structuredClone(value) as AgentConfigValue
   }
   return result
-}
-
-/**
- * Собирает индивидуальные настройки агента по документу простой формы:
- * выбранные явно значения сохраняются, сброшенные — удаляются.
- */
-export function quickSettingsFromDocument(
-  fields: readonly AgentConfigFieldSchema[],
-  document: AgentConfigDocument,
-  current: AgentConfigDocument,
-): AgentConfigDocument {
-  let result = structuredClone(current) as AgentConfigDocument
-  for (const field of fields) {
-    result = setConfigValue(
-      result,
-      field.path,
-      getConfigValue(document, field.path),
-    )
-  }
-  return pruneEmptyTables(result)
 }

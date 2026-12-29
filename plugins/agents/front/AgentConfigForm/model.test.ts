@@ -6,8 +6,8 @@ import type {
 } from '../api/contracts'
 import {
   mergeConfigDocuments,
+  pruneConfigDocument,
   quickFieldsOf,
-  quickSettingsFromDocument,
   schemaDefaultsOf,
 } from './model'
 
@@ -54,8 +54,8 @@ const schema: AgentConfigSchema = {
   collections: [],
 }
 
-describe('AgentQuickSettings модель', () => {
-  it('выбирает из схемы только поля простой формы', () => {
+describe('AgentConfigForm модель', () => {
+  it('выбирает из схемы только поля компактной формы', () => {
     expect(quickFieldsOf(schema)).toEqual([shellField, skillsField])
   })
 
@@ -78,41 +78,12 @@ describe('AgentQuickSettings модель', () => {
     })
   })
 
-  it('сохраняет явно выбранные значения и удаляет сброшенные', () => {
-    const fields = quickFieldsOf(schema)
-
-    const changed = quickSettingsFromDocument(
-      fields,
-      {
-        features: { shell_tool: true },
-        skills: { include_instructions: true },
-      },
-      {},
-    )
-
-    expect(changed).toEqual({
-      features: { shell_tool: true },
-      skills: { include_instructions: true },
-    })
-
-    const reset = quickSettingsFromDocument(
-      fields,
-      {},
-      { features: { shell_tool: true } },
-    )
-
-    expect(reset).toEqual({})
-  })
-
-  it('сохраняет индивидуальные настройки вне простой формы', () => {
-    const fields = quickFieldsOf(schema)
-
+  it('удаляет пустые вложенные таблицы после сброса значений', () => {
     expect(
-      quickSettingsFromDocument(
-        fields,
-        { features: { shell_tool: true } },
-        { approval_policy: 'never' },
-      ),
-    ).toEqual({ approval_policy: 'never', features: { shell_tool: true } })
+      pruneConfigDocument({
+        features: { shell_tool: true, goals: {} },
+        skills: {},
+      }),
+    ).toEqual({ features: { shell_tool: true } })
   })
 })

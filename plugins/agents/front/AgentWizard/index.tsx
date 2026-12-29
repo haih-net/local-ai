@@ -4,8 +4,7 @@ import { useCallback } from 'react'
 import { Button } from '@local-ai/ui-kit'
 
 import type { AgentConfigDocument } from '../api/contracts'
-import { AgentConfigEditor } from '../AgentConfigEditor'
-import { AgentQuickSettings } from '../AgentQuickSettings'
+import { AgentConfigForm } from '../AgentConfigForm'
 import { describeConfigFolder } from '../configFolder'
 import { describeConfigSummary } from '../configSummary'
 import { AgentWizardConfigCard } from './ConfigCard'
@@ -195,20 +194,15 @@ export const AgentWizard: React.FC<AgentWizardProps> = ({
                   </AgentWizardErrorStyled>
                 )}
               </AgentWizardFieldStyled>
-              {wizard.editorValue?.mode === 'form' ? (
-                <AgentQuickSettings
-                  defaults={EMPTY_CONFIG_DOCUMENT}
-                  disabled={wizard.isSavingConfig}
-                  onChange={wizard.handleConfigDocumentChange}
-                  settings={wizard.editorValue.config}
-                />
-              ) : null}
               {wizard.schema !== undefined &&
               wizard.editorValue !== undefined ? (
-                <AgentConfigEditor
+                <AgentConfigForm
+                  defaults={EMPTY_CONFIG_DOCUMENT}
                   disabled={wizard.isSavingConfig}
                   issues={wizard.configIssues}
+                  mode={wizard.configFormMode}
                   onChange={wizard.setEditorValue}
+                  onModeChange={wizard.onConfigFormModeChange}
                   schema={wizard.schema}
                   value={wizard.editorValue}
                 />
@@ -305,23 +299,14 @@ export const AgentWizard: React.FC<AgentWizardProps> = ({
                 конфигурации; заданное значение переопределяет конфигурацию и
                 отправляется агенту в запросе.
               </AgentWizardHintStyled>
-              {wizard.settingsEditorValue.mode === 'form' ? (
-                <AgentQuickSettings
-                  defaults={
-                    wizard.selectedConfig?.config ?? EMPTY_CONFIG_DOCUMENT
-                  }
-                  disabled={wizard.isSavingAgent}
-                  onChange={wizard.handleSettingsDocumentChange}
-                  settings={wizard.settingsEditorValue.config}
-                />
-              ) : null}
-              <AgentConfigEditor
+              <AgentConfigForm
                 allowProviderCreate={false}
-                basicGroupIds={['model', 'general', 'access']}
                 defaults={wizard.selectedConfig?.config}
                 defaultsLabel="Наследуется"
                 disabled={wizard.isSavingAgent}
+                mode={wizard.settingsFormMode}
                 onChange={wizard.setSettingsEditorValue}
+                onModeChange={wizard.onSettingsFormModeChange}
                 schema={wizard.settingsSchema}
                 value={wizard.settingsEditorValue}
               />

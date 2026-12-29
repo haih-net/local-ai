@@ -92,13 +92,11 @@ describe('AgentMessageRuntime', () => {
     const result = await runtime.send({
       providerId: 'test-agent',
       message: 'Привет',
-      conversationId: 'window-1',
     })
 
     expect(result).toMatchObject({
       status: 'succeeded',
       content: 'Привет. Чо надо?',
-      conversationId: 'window-1',
     })
     expect(observed).toEqual([
       { type: 'message.accepted', turnId: result.invocationId },
@@ -146,7 +144,6 @@ it('публикует token.usage в шину с source message и отдаёт
   const invocation = runtime.start({
     providerId: 'test-agent',
     message: 'Посчитай токены',
-    conversationId: 'window-1',
   })
 
   await flushRuntime()
@@ -288,7 +285,6 @@ describe('AgentMessageRuntime: жизнь вызова независимо от
     const command = {
       providerId: 'test-agent',
       message: 'Долгая задача',
-      conversationId: 'window-1',
       clientRequestId: 'inv-connected',
     }
 
@@ -397,18 +393,88 @@ describe('AgentMessageRuntime: жизнь вызова независимо от
       message: 'Другое сообщение',
     })
 
-    const conversationConflict = runtime.start({
+    const sessionConflict = runtime.start({
       ...command,
-      conversationId: 'другое-окно',
+      sessionId: 'другая-сессия',
     })
 
     expect(second.id).toBe(first.id)
     expect(controlled.turns).toHaveLength(1)
     expect(conflict.status).toBe('failed')
     expect(conflict.error?.code).toBe('idempotency_conflict')
-    expect(conversationConflict.error?.code).toBe('idempotency_conflict')
+    expect(sessionConflict.error?.code).toBe('idempotency_conflict')
 
     controlled.turns[0]?.resolve({ status: 'succeeded', result: 'Готово' })
     await flushRuntime()
+  })
+})
+
+describe('AgentMessageRuntime: диалог адресуется sessionId', () => {
+  it('выдаёт sessionId нового треда и продолжает его по переданному sessionId', async () => {
+    const registry = new AgentRegistry()
+    registry.registerProvider(testProvider)
+    const inputs: Array<{ readonly sessionId?: string }> = []
+    registry.registerAdapter({
+      id: 'test-adapter',
+      capabilities: testProvider.capabilities,
+      execute: async (input, context) => {
+        inputs.push({
+          ...(input.sessionId === undefined
+            ? {}
+            : { sessionId: input.sessionId }),
+        })
+        context.emit({ type: 'session_changed', sessionId: 'codex-thread' })
+        context.emit({
+          type: 'assistant_message',
+          text: 'Ответ',
+          turnId: 'codex-turn',
+          itemId: 'answer',
+          itemType: 'agentMessage',
+        })
+        return {
+          completion: Promise.resolve({ status: 'succeeded', result: 'Ответ' }),
+          cancel: async () => undefined,
+          respond: async () => undefined,
+        }
+      },
+    })
+    const activity = new AgentActivityBus()
+    const runtime = new AgentMessageRuntime({ registry, activity })
+    const sessionEvents: Array<string | undefined> = []
+    const unsubscribe = activity.subscribe((event) => {
+      if (event.type === 'session.changed') {
+        sessionEvents.push(event.sessionId)
+      }
+    })
+
+    const fresh = await runtime.send({
+      providerId: 'test-agent',
+      message: 'Первый',
+    })
+
+    expect(fresh).toMatchObject({
+      status: 'succeeded',
+      sessionId: 'codex-thread',
+    })
+
+    const continued = await runtime.send({
+      providerId: 'test-agent',
+      message: 'Второй',
+      sessionId: 'codex-thread',
+    })
+
+    expect(continued).toMatchObject({
+      status: 'succeeded',
+      sessionId: 'codex-thread',
+    })
+    expect(inputs).toEqual([{}, { sessionId: 'codex-thread' }])
+    expect(sessionEvents).toEqual(['codex-thread', 'codex-thread'])
+    expect(
+      runtime
+        .listInvocations({ sessionId: 'codex-thread' })
+        .map((invocation) => invocation.sessionId),
+    ).toEqual(['codex-thread', 'codex-thread'])
+    expect(runtime.listInvocations({ sessionId: 'чужой-тред' })).toEqual([])
+    unsubscribe()
   })
 })

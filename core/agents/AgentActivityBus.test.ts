@@ -2,18 +2,18 @@ import { describe, expect, it } from 'vitest'
 
 import { AgentActivityBus } from './AgentActivityBus'
 
-/** Создаёт минимальное событие шины с заданным диалогом. */
+/** Создаёт минимальное событие шины с заданной сессией. */
 const publishEvent = (
   bus: AgentActivityBus,
-  conversationId: string,
+  sessionId: string,
   text: string,
 ): void => {
   bus.publish({
     source: 'message',
     type: 'item.delta',
     providerId: 'core-codex',
-    conversationId,
-    invocationId: `inv-${conversationId}`,
+    sessionId,
+    invocationId: `inv-${sessionId}`,
     payload: { text },
   })
 }
@@ -25,7 +25,7 @@ describe('AgentActivityBus', () => {
     publishEvent(bus, 'window-2', 'два')
     publishEvent(bus, 'window-1', 'три')
 
-    const tail = bus.list({ afterSequence: 1, conversationId: 'window-1' })
+    const tail = bus.list({ afterSequence: 1, sessionId: 'window-1' })
 
     expect(tail.map((event) => event.sequence)).toEqual([3])
     expect(tail[0]?.payload).toEqual({ text: 'три' })

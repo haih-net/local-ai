@@ -102,7 +102,7 @@ async function* subscribeToAgentActivity(
   options: {
     readonly afterSequence?: number
     readonly providerId?: string
-    readonly conversationId?: string
+    readonly sessionId?: string
   },
 ): AsyncGenerator<AgentActivityEvent> {
   const queue: AgentActivityEvent[] = []
@@ -110,8 +110,7 @@ async function* subscribeToAgentActivity(
   const matches = (event: AgentActivityEvent): boolean =>
     (options.providerId === undefined ||
       event.providerId === options.providerId) &&
-    (options.conversationId === undefined ||
-      event.conversationId === options.conversationId)
+    (options.sessionId === undefined || event.sessionId === options.sessionId)
 
   const unsubscribe = bus.subscribe((event) => {
     if (!matches(event)) {
@@ -132,9 +131,9 @@ async function* subscribeToAgentActivity(
     ...(options.providerId === undefined
       ? {}
       : { providerId: options.providerId }),
-    ...(options.conversationId === undefined
+    ...(options.sessionId === undefined
       ? {}
-      : { conversationId: options.conversationId }),
+      : { sessionId: options.sessionId }),
     limit: 5_000,
   })
 
@@ -521,9 +520,6 @@ export const createCoreSchema = ({
   agentMessageReplyRef.implement({
     fields: (field) => ({
       content: field.string({ resolve: (reply) => reply.content }),
-      conversationId: field.string({
-        resolve: (reply) => reply.conversationId,
-      }),
       invocationId: field.string({ resolve: (reply) => reply.invocationId }),
       agentId: field.string({ resolve: (reply) => reply.providerId }),
       sessionId: field.string({
@@ -538,9 +534,6 @@ export const createCoreSchema = ({
       clientRequestId: field.string({
         nullable: true,
         resolve: (invocation) => invocation.clientRequestId ?? null,
-      }),
-      conversationId: field.string({
-        resolve: (invocation) => invocation.conversationId,
       }),
       createdAt: field.string({
         resolve: (invocation) => invocation.createdAt,
@@ -574,10 +567,6 @@ export const createCoreSchema = ({
 
   agentActivityEventRef.implement({
     fields: (field) => ({
-      conversationId: field.string({
-        nullable: true,
-        resolve: (event) => event.conversationId ?? null,
-      }),
       createdAt: field.string({ resolve: (event) => event.createdAt }),
       invocationId: field.string({
         nullable: true,
@@ -600,6 +589,10 @@ export const createCoreSchema = ({
         resolve: (event) => event.providerId ?? null,
       }),
       sequence: field.int({ resolve: (event) => event.sequence }),
+      sessionId: field.string({
+        nullable: true,
+        resolve: (event) => event.sessionId ?? null,
+      }),
       source: field.field({
         type: agentActivitySource,
         resolve: (event) => event.source,
@@ -900,15 +893,14 @@ export const createCoreSchema = ({
         type: [agentMessageInvocationRef],
         args: {
           activeOnly: field.arg({ type: 'Boolean' }),
-          conversationId: field.arg({ type: 'String' }),
           limit: field.arg({ type: 'Int' }),
+          sessionId: field.arg({ type: 'String' }),
         },
         resolve: (_parent, args) =>
           requireAgentMessageRuntime(agentMessageRuntime).listInvocations({
-            ...(args.conversationId === undefined ||
-            args.conversationId === null
+            ...(args.sessionId === undefined || args.sessionId === null
               ? {}
-              : { conversationId: args.conversationId }),
+              : { sessionId: args.sessionId }),
             ...(args.activeOnly === undefined || args.activeOnly === null
               ? {}
               : { activeOnly: args.activeOnly }),
@@ -1203,7 +1195,6 @@ export const createCoreSchema = ({
           agentId: field.arg({ type: 'String' }),
           clientRequestId: field.arg({ type: 'String' }),
           config: field.arg({ type: 'JSON' }),
-          conversationId: field.arg({ type: 'String' }),
           message: field.arg({ type: 'String', required: true }),
           sessionId: field.arg({ type: 'String' }),
         },
@@ -1223,10 +1214,6 @@ export const createCoreSchema = ({
               args.clientRequestId === null
                 ? {}
                 : { clientRequestId: args.clientRequestId }),
-              ...(args.conversationId === undefined ||
-              args.conversationId === null
-                ? {}
-                : { conversationId: args.conversationId }),
               ...(args.sessionId === undefined || args.sessionId === null
                 ? {}
                 : { sessionId: args.sessionId }),
@@ -1552,7 +1539,7 @@ export const createCoreSchema = ({
         args: {
           afterSequence: field.arg({ type: 'Int', defaultValue: 0 }),
           agentId: field.arg({ type: 'String' }),
-          conversationId: field.arg({ type: 'String' }),
+          sessionId: field.arg({ type: 'String' }),
         },
         subscribe: async (_parent, args) => {
           const providerId = await resolveOptionalAgentAddress(
@@ -1565,10 +1552,6 @@ export const createCoreSchema = ({
             {
               afterSequence: args.afterSequence ?? 0,
               ...(providerId === undefined ? {} : { providerId }),
-              ...(args.conversationId === undefined ||
-              args.conversationId === null
-                ? {}
-                : { conversationId: args.conversationId }),
             },
           )
         },

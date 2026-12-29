@@ -582,26 +582,26 @@ describe('GraphQL API агентов', () => {
       const activity = new Promise<
         ReadonlyArray<{
           readonly type: string
-          readonly conversationId?: string
+          readonly sessionId?: string
           readonly payload: { readonly content?: string }
         }>
       >((resolve, reject) => {
         const events: Array<{
           readonly type: string
-          readonly conversationId?: string
+          readonly sessionId?: string
           readonly payload: { readonly content?: string }
         }> = []
 
         const dispose = wsClient.subscribe<{
           readonly agentActivity: {
             readonly type: string
-            readonly conversationId: string | null
+            readonly sessionId: string | null
             readonly payload: { readonly content?: string }
           }
         }>(
           {
             query: `subscription {
-              agentActivity { type conversationId payload }
+              agentActivity { type sessionId payload }
             }`,
           },
           {
@@ -612,9 +612,9 @@ describe('GraphQL API агентов', () => {
               }
               events.push({
                 type: event.type,
-                ...(event.conversationId === null
+                ...(event.sessionId === null
                   ? {}
-                  : { conversationId: event.conversationId }),
+                  : { sessionId: event.sessionId }),
                 payload: event.payload,
               })
               if (
@@ -636,23 +636,22 @@ describe('GraphQL API агентов', () => {
       const graphReply = await queryGraphql<{
         readonly sendAgentMessage: {
           readonly content: string
-          readonly conversationId: string
+          readonly sessionId: string | null
         }
       }>(
         endpoint,
         `mutation($message: String!, $agentId: String!) {
-          sendAgentMessage(
-            agentId: $agentId
-            conversationId: "graph-chat"
-            message: $message
-          ) { content conversationId }
+          sendAgentMessage(agentId: $agentId, message: $message) {
+            content
+            sessionId
+          }
         }`,
         { message: 'STREAM', agentId },
       )
 
       expect(graphReply.sendAgentMessage).toEqual({
         content: 'Часть ответа',
-        conversationId: 'graph-chat',
+        sessionId: 'api-thread',
       })
 
       const streamResponse = await fetch(`${server.url}/agents/stream`, {
@@ -660,7 +659,7 @@ describe('GraphQL API агентов', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           agentId,
-          conversationId: 'http-chat',
+          sessionId: 'api-thread',
           message: 'STREAM',
         }),
       })
@@ -680,7 +679,7 @@ describe('GraphQL API агентов', () => {
                 readonly type: string
                 readonly agentId?: string
                 readonly providerId?: string
-                readonly conversationId: string
+                readonly sessionId?: string
                 readonly payload: { readonly content?: string }
               },
           ),
@@ -710,7 +709,7 @@ describe('GraphQL API агентов', () => {
       })
       expect(streamEvents.at(-1)).toMatchObject({
         type: 'message.completed',
-        conversationId: 'http-chat',
+        sessionId: 'api-thread',
         payload: { content: 'Часть ответа' },
       })
       expect(
@@ -724,9 +723,13 @@ describe('GraphQL API агентов', () => {
       expect(
         wsEvents
           .filter((event) => event.type === 'MESSAGE_COMPLETED')
-          .map((event) => event.conversationId)
-          .sort(),
-      ).toEqual(['graph-chat', 'http-chat'])
+          .map((event) => event.sessionId),
+      ).toEqual(['api-thread', 'api-thread'])
+      expect(
+        wsEvents
+          .filter((event) => event.type === 'SESSION_CHANGED')
+          .map((event) => event.sessionId),
+      ).toEqual(['api-thread', 'api-thread'])
       expect(wsEvents.some((event) => event.type === 'TURN_STARTED')).toBe(true)
       expect(wsEvents.some((event) => event.type === 'ITEM_DELTA')).toBe(true)
       expect(wsEvents.some((event) => event.type === 'TOKEN_USAGE')).toBe(true)
@@ -1043,7 +1046,6 @@ describe('GraphQL API агентов', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           agentId,
-          conversationId: 'drop-chat',
           message: 'STREAM',
           clientRequestId: 'drop-invocation',
         }),
@@ -1124,7 +1126,6 @@ describe('GraphQL API агентов', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           agentId,
-          conversationId: 'replay-chat',
           message: 'API',
           clientRequestId: 'replay-invocation',
         }),
@@ -1218,7 +1219,6 @@ describe('GraphQL API агентов', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           agentId,
-          conversationId: 'cancel-chat',
           message: 'CANCEL',
           clientRequestId: 'cancel-invocation',
         }),
@@ -1399,7 +1399,6 @@ describe('GraphQL API агентов', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           agentId: agent.createAgent.id,
-          conversationId: 'catalog-chat',
           message: 'EXTERNAL',
         }),
       })

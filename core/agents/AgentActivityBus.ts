@@ -7,7 +7,7 @@ import type {
 export interface AgentActivitySubscriptionOptions {
   readonly afterSequence?: number
   readonly providerId?: string
-  readonly conversationId?: string
+  readonly sessionId?: string
   readonly limit?: number
 }
 
@@ -65,8 +65,8 @@ export class AgentActivityBus {
           event.sequence > afterSequence &&
           (options.providerId === undefined ||
             event.providerId === options.providerId) &&
-          (options.conversationId === undefined ||
-            event.conversationId === options.conversationId),
+          (options.sessionId === undefined ||
+            event.sessionId === options.sessionId),
       )
       .slice(0, limit)
       .map((event) => structuredClone(event))

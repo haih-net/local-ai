@@ -72,7 +72,6 @@ interface MessageInvocationRecord {
   readonly clientRequestId?: string
   readonly requestFingerprint: string
   readonly providerId: string
-  readonly conversationId: string
   sessionId?: string
   status: AgentMessageInvocationStatus
   result?: string
@@ -117,7 +116,6 @@ export class AgentMessageRuntime {
       command.clientRequestId,
     )
 
-    const conversationId = command.conversationId?.trim() || this.createId()
     const requestFingerprint = this.createRequestFingerprint(
       providerId,
       command,
@@ -134,7 +132,6 @@ export class AgentMessageRuntime {
         return this.toView(
           this.failInvocation({
             providerId,
-            conversationId,
             error: {
               code: 'idempotency_conflict',
               message: 'clientRequestId уже использован для другого сообщения',
@@ -149,7 +146,6 @@ export class AgentMessageRuntime {
       return this.toView(
         this.failInvocation({
           providerId,
-          conversationId,
           error: {
             code: 'idempotency_conflict',
             message: 'Идентификатор вызова уже занят другим запросом',
@@ -167,7 +163,6 @@ export class AgentMessageRuntime {
         this.failInvocation(
           {
             providerId,
-            conversationId,
             ...(clientRequestId === undefined ? {} : { clientRequestId }),
             invocationId,
             requestFingerprint,
@@ -231,7 +226,6 @@ export class AgentMessageRuntime {
     const record = this.createRunningRecord({
       invocationId,
       providerId,
-      conversationId,
       ...(clientRequestId === undefined ? {} : { clientRequestId }),
       requestFingerprint,
       sessionId: this.normalizeSessionId(command.sessionId),
@@ -264,7 +258,7 @@ export class AgentMessageRuntime {
   /** Возвращает снимки вызовов, отфильтрованные по диалогу или активности. */
   listInvocations(
     filter: {
-      readonly conversationId?: string
+      readonly sessionId?: string
       readonly activeOnly?: boolean
       readonly limit?: number
     } = {},
@@ -274,8 +268,8 @@ export class AgentMessageRuntime {
     return [...this.invocations.values()]
       .filter(
         (record) =>
-          (filter.conversationId === undefined ||
-            record.conversationId === filter.conversationId) &&
+          (filter.sessionId === undefined ||
+            record.sessionId === filter.sessionId) &&
           (filter.activeOnly !== true || record.status === 'running'),
       )
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
@@ -395,7 +389,6 @@ export class AgentMessageRuntime {
   private createRunningRecord(input: {
     readonly invocationId: string
     readonly providerId: string
-    readonly conversationId: string
     readonly clientRequestId?: string
     readonly requestFingerprint: string
     readonly sessionId?: string
@@ -408,7 +401,6 @@ export class AgentMessageRuntime {
         : { clientRequestId: input.clientRequestId }),
       requestFingerprint: input.requestFingerprint,
       providerId: input.providerId,
-      conversationId: input.conversationId,
       ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
       status: 'running',
       createdAt: timestamp,
@@ -424,7 +416,6 @@ export class AgentMessageRuntime {
   private failInvocation(
     input: {
       readonly providerId: string
-      readonly conversationId: string
       readonly clientRequestId?: string
       readonly invocationId?: string
       readonly requestFingerprint?: string
@@ -441,7 +432,6 @@ export class AgentMessageRuntime {
         : { clientRequestId: input.clientRequestId }),
       requestFingerprint: input.requestFingerprint ?? id,
       providerId: input.providerId,
-      conversationId: input.conversationId,
       status: 'failed',
       error: input.error,
       createdAt: timestamp,
@@ -467,7 +457,6 @@ export class AgentMessageRuntime {
     record.completion.resolve({
       status: 'failed',
       providerId: record.providerId,
-      conversationId: record.conversationId,
       invocationId: record.id,
       error: input.error,
     })
@@ -525,7 +514,6 @@ export class AgentMessageRuntime {
       const turnResult = await handle.completion
       const result = agentMessageResultFromTurn(turnResult, {
         providerId: record.providerId,
-        conversationId: record.conversationId,
         invocationId: record.id,
         content,
         ...(sessionId === undefined ? {} : { sessionId }),
@@ -539,7 +527,6 @@ export class AgentMessageRuntime {
       const result: AgentMessageResult = {
         status: record.cancelRequested ? 'cancelled' : 'failed',
         providerId: record.providerId,
-        conversationId: record.conversationId,
         invocationId: record.id,
         error: {
           code: record.cancelRequested ? 'cancelled' : 'adapter_error',
@@ -594,15 +581,17 @@ export class AgentMessageRuntime {
     payload: AgentJsonValue,
     context: {
       readonly turnId?: string
+      readonly sessionId?: string
       readonly itemId?: string
       readonly itemType?: string
     } = {},
   ): AgentActivityEvent {
+    const sessionId = context.sessionId ?? record.sessionId
     const event = this.activity.publish({
       source: 'message',
       type,
       providerId: record.providerId,
-      conversationId: record.conversationId,
+      ...(sessionId === undefined ? {} : { sessionId }),
       invocationId: record.id,
       turnId: context.turnId ?? record.id,
       ...(context.itemId === undefined ? {} : { itemId: context.itemId }),
@@ -639,6 +628,7 @@ export class AgentMessageRuntime {
       payload: AgentJsonValue,
       context?: {
         readonly turnId?: string
+        readonly sessionId?: string
         readonly itemId?: string
         readonly itemType?: string
       },
@@ -734,7 +724,13 @@ export class AgentMessageRuntime {
         })
         return undefined
       case 'session_changed':
-        publish('session.changed', { sessionId: event.sessionId })
+        publish(
+          'session.changed',
+          { sessionId: event.sessionId },
+          {
+            sessionId: event.sessionId,
+          },
+        )
         return event.sessionId
       case 'progress':
         publish('progress', { message: event.message })
@@ -800,7 +796,6 @@ export class AgentMessageRuntime {
         ? {}
         : { clientRequestId: record.clientRequestId }),
       providerId: record.providerId,
-      conversationId: record.conversationId,
       status: record.status,
       ...(record.sessionId === undefined
         ? {}
@@ -819,7 +814,6 @@ export class AgentMessageRuntime {
   ): string {
     return JSON.stringify({
       providerId,
-      conversationId: command.conversationId?.trim() ?? null,
       message: command.message,
       sessionId: this.normalizeSessionId(command.sessionId) ?? null,
       config: command.config ?? {},

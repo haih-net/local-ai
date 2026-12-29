@@ -33,8 +33,6 @@ function parseMessageBody(
   if (
     (body.clientRequestId !== undefined &&
       typeof body.clientRequestId !== 'string') ||
-    (body.conversationId !== undefined &&
-      typeof body.conversationId !== 'string') ||
     (body.sessionId !== undefined && typeof body.sessionId !== 'string')
   ) {
     return undefined
@@ -60,9 +58,6 @@ function parseMessageBody(
     ...(body.clientRequestId === undefined
       ? {}
       : { clientRequestId: body.clientRequestId }),
-    ...(body.conversationId === undefined
-      ? {}
-      : { conversationId: body.conversationId }),
     ...(body.sessionId === undefined ? {} : { sessionId: body.sessionId }),
     ...(body.config === undefined
       ? {}
@@ -159,7 +154,9 @@ async function streamInvocation(
           ? {}
           : {
               providerId: invocation.providerId,
-              conversationId: invocation.conversationId,
+              ...(invocation.sessionId === undefined
+                ? {}
+                : { sessionId: invocation.sessionId }),
             }),
         invocationId,
         payload: {

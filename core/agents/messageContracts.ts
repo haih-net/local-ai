@@ -11,7 +11,6 @@ export interface SendAgentMessageCommand {
   readonly providerId: string
   readonly message: string
   readonly clientRequestId?: string
-  readonly conversationId?: string
   readonly sessionId?: string
   readonly config?: Readonly<Record<string, AgentJsonValue>>
   /** Явное включение отладки запросов к модели на этот ход. */
@@ -27,7 +26,6 @@ export interface AgentMessageInvocation {
   readonly id: string
   readonly clientRequestId?: string
   readonly providerId: string
-  readonly conversationId: string
   readonly status: AgentMessageInvocationStatus
   readonly sessionId?: string
   readonly result?: string
@@ -41,7 +39,6 @@ export type AgentMessageResult =
   | {
       readonly status: 'succeeded'
       readonly providerId: string
-      readonly conversationId: string
       readonly invocationId: string
       readonly content: string
       readonly sessionId?: string
@@ -49,7 +46,6 @@ export type AgentMessageResult =
   | {
       readonly status: 'failed' | 'cancelled' | 'interrupted'
       readonly providerId: string
-      readonly conversationId: string
       readonly invocationId: string
       readonly error: AgentError
     }
@@ -80,7 +76,7 @@ export interface AgentActivityEvent {
   readonly source: AgentActivitySource
   readonly type: AgentActivityEventType
   readonly providerId?: string
-  readonly conversationId?: string
+  readonly sessionId?: string
   readonly invocationId?: string
   readonly taskId?: string
   readonly turnId?: string
@@ -95,7 +91,7 @@ export interface AgentActivityEventInput {
   readonly source: AgentActivitySource
   readonly type: AgentActivityEventType
   readonly providerId?: string
-  readonly conversationId?: string
+  readonly sessionId?: string
   readonly invocationId?: string
   readonly taskId?: string
   readonly turnId?: string
@@ -148,7 +144,6 @@ export function agentMessageResultFromTurn(
   result: AgentTurnResult,
   context: {
     readonly providerId: string
-    readonly conversationId: string
     readonly invocationId: string
     readonly content: string
     readonly sessionId?: string
@@ -158,7 +153,6 @@ export function agentMessageResultFromTurn(
     return {
       status: 'succeeded',
       providerId: context.providerId,
-      conversationId: context.conversationId,
       invocationId: context.invocationId,
       content: result.result ?? context.content,
       ...(context.sessionId === undefined
@@ -181,7 +175,6 @@ export function agentMessageResultFromTurn(
   return {
     status: result.status,
     providerId: context.providerId,
-    conversationId: context.conversationId,
     invocationId: context.invocationId,
     error,
   }

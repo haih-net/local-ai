@@ -9,6 +9,8 @@ test-results/
 .vite/
 storage/
 .codex/
+core/**/.data/
+plugins/**/.data/
 
 .DS_Store
 *.log

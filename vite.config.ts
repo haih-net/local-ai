@@ -24,7 +24,7 @@ export default defineConfig({
   ],
   server: {
     watch: {
-      ignored: ['**/storage/**', '**/.codex/**'],
+      ignored: ['**/storage/**', '**/.codex/**', '**/.data/**'],
     },
   },
   resolve: {
@@ -43,7 +43,12 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    exclude: [...configDefaults.exclude, '.codex/**', 'storage/**'],
+    exclude: [
+      ...configDefaults.exclude,
+      '.codex/**',
+      'storage/**',
+      '**/.data/**',
+    ],
     globals: true,
     setupFiles: ['./front/test/setup.ts'],
   },

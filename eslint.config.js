@@ -17,6 +17,7 @@ export default [
       '.playwright-mcp/**',
       '.codex/**',
       'storage/**',
+      '**/.data/**',
       '*.tsbuildinfo',
       '.eslintcache',
       'eslint.config.js',

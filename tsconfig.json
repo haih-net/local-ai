@@ -32,5 +32,5 @@
     ]
   },
   "include": ["core", "front", "plugins", ".storybook", "vite.config.ts"],
-  "exclude": [".codex", "storage"]
+  "exclude": [".codex", "storage", "**/.data"]
 }

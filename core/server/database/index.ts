@@ -8,7 +8,7 @@ import knex, { type Knex } from 'knex'
 const MIGRATIONS_DIRECTORY = resolve(import.meta.dirname, 'migrations')
 
 /** Файл SQLite по умолчанию относительно корня проекта. */
-const DEFAULT_SQLITE_FILENAME = 'storage/database.sqlite'
+const DEFAULT_SQLITE_FILENAME = 'core/server/database/.data/database.sqlite'
 
 /** Ошибка подключения или выполнения запроса с кодом драйвера. */
 function databaseErrorCode(error: unknown): string | undefined {

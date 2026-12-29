@@ -81,7 +81,7 @@ Codex присылает уведомление app-server `thread/tokenUsage/up
 
 - `PORT` — порт общего HTTP-сервера, по умолчанию `3000`.
 - `DATABASE_CLIENT` — `sqlite` (по умолчанию) или `pg`.
-- `DATABASE_FILENAME` — файл SQLite, по умолчанию `storage/database.sqlite`.
+- `DATABASE_FILENAME` — файл SQLite, по умолчанию `core/server/database/.data/database.sqlite`.
 - `DATABASE_URL` — строка подключения PostgreSQL при `DATABASE_CLIENT=pg`.
 - `LOCAL_AI_CODEX_BIN` — путь к Codex CLI, по умолчанию `codex`.
 - `POLZA_API_KEY` — ключ для `env_key` пресета Polza.ai (и любые другие переменные, указанные в `env_key`).

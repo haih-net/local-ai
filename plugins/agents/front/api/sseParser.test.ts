@@ -10,7 +10,7 @@ const baseEvent: AgentActivityEvent = {
   source: 'message',
   type: 'message.accepted',
   agentId: 'core-codex',
-  conversationId: 'window-1',
+  sessionId: 'session-1',
   invocationId: 'inv-1',
   payload: { text: 'Привет' },
   createdAt: '2026-12-25T10:00:00.000Z',

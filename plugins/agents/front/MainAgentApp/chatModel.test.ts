@@ -19,7 +19,6 @@ const createEvent = ({
   source: 'message',
   type,
   agentId: 'core-codex',
-  conversationId: 'window-1',
   invocationId: 'inv-1',
   payload,
   createdAt: `2026-12-25T10:00:0${Math.min(sequence, 9)}.000Z`,

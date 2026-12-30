@@ -133,7 +133,6 @@ const createEvent = ({
   source: 'message',
   type,
   agentId: 'core-codex',
-  conversationId: 'window-1',
   invocationId: 'inv-1',
   payload,
   createdAt: '2026-12-25T10:00:00.000Z',
@@ -286,7 +285,6 @@ describe('TaskManagerApp', () => {
           sequence: 1,
           type: 'message.accepted',
           invocationId: 'ui-inv',
-          conversationId: 'window-1',
           payload: { text: 'Из окна' },
         }),
       )
@@ -295,7 +293,7 @@ describe('TaskManagerApp', () => {
           sequence: 2,
           type: 'message.accepted',
           invocationId: 'curl-inv',
-          conversationId: 'curl-request',
+          sessionId: 'session-curl',
           payload: { text: 'Из curl' },
         }),
       )
@@ -304,7 +302,7 @@ describe('TaskManagerApp', () => {
           sequence: 3,
           type: 'message.completed',
           invocationId: 'curl-inv',
-          conversationId: 'curl-request',
+          sessionId: 'session-curl',
           payload: { content: 'Ответ curl' },
         }),
       )
@@ -318,7 +316,7 @@ describe('TaskManagerApp', () => {
 
     expect(
       screen.getByRole('article', { name: 'Запрос Из curl' }),
-    ).toHaveTextContent('диалог: curl-request')
+    ).toHaveTextContent('сессия: session-curl')
   })
 
   it('не показывает запрос выполняющимся при потере связи и помечает его устаревшим', () => {
@@ -716,7 +714,6 @@ describe('TaskManagerApp: сохраняемые задачи', () => {
           sequence: 1,
           type: 'message.accepted',
           invocationId: 'inv-active',
-          conversationId: 'window-1',
           payload: { text: 'Долгий запрос' },
         }),
       )
@@ -725,7 +722,6 @@ describe('TaskManagerApp: сохраняемые задачи', () => {
           sequence: 2,
           type: 'message.accepted',
           invocationId: 'inv-done',
-          conversationId: 'window-2',
           payload: { text: 'Прошлый запрос' },
         }),
       )
@@ -734,7 +730,7 @@ describe('TaskManagerApp: сохраняемые задачи', () => {
           sequence: 3,
           type: 'session.changed',
           invocationId: 'inv-done',
-          conversationId: 'window-2',
+          sessionId: 'session-2',
           payload: { sessionId: 'session-2' },
         }),
       )
@@ -743,7 +739,7 @@ describe('TaskManagerApp: сохраняемые задачи', () => {
           sequence: 4,
           type: 'message.completed',
           invocationId: 'inv-done',
-          conversationId: 'window-2',
+          sessionId: 'session-2',
           payload: { content: 'Готово', sessionId: 'session-2' },
         }),
       )
@@ -765,7 +761,6 @@ describe('TaskManagerApp: сохраняемые задачи', () => {
       expect(mockedStreamMessage).toHaveBeenCalledWith(
         {
           agentId: 'core-codex',
-          conversationId: 'window-2',
           message: 'Продолжим',
           clientRequestId: expect.any(String),
           sessionId: 'session-2',

@@ -291,15 +291,8 @@ export const TaskManagerRequestCard: React.FC<TaskManagerRequestCardProps> = ({
         request={request}
       />
 
-      {request.conversationId !== undefined ||
-      request.taskId !== undefined ||
-      request.sessionId !== undefined ? (
+      {request.taskId !== undefined || request.sessionId !== undefined ? (
         <TaskManagerRequestCardMetaStyled>
-          {request.conversationId !== undefined ? (
-            <span title={request.conversationId}>
-              {`диалог: ${shortActivityId(request.conversationId)}`}
-            </span>
-          ) : null}
           {request.taskId !== undefined ? (
             <span title={request.taskId}>
               {`задача: ${shortActivityId(request.taskId)}`}

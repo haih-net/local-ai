@@ -41,7 +41,7 @@ const createActivityMessage = (event: ActivityMessage): unknown => ({
       source: 'MESSAGE',
       type: event.type,
       agentId: 'agent-1',
-      conversationId: 'window-1',
+      sessionId: 'session-1',
       invocationId: 'inv-1',
       taskId: null,
       turnId: null,
@@ -102,7 +102,11 @@ describe('subscribeAgentActivity', () => {
     )
 
     expect(onEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ sequence: 3, type: 'message.accepted' }),
+      expect.objectContaining({
+        sequence: 3,
+        type: 'message.accepted',
+        sessionId: 'session-1',
+      }),
     )
 
     clients[0]?.options.on?.closed?.()

@@ -296,15 +296,11 @@ describe('AgentsApp', () => {
     window.removeEventListener(OPEN_SYSTEM_APP_EVENT, openSystemApp)
   })
 
-  it('открывает новый диалог с новым токеном и забывает активный тред агента', async () => {
+  it('открывает новый диалог с новым токеном', async () => {
     const openSystemApp = vi.fn(
       (event: Event) => (event as CustomEvent<OpenSystemAppEventDetail>).detail,
     )
 
-    window.localStorage.setItem(
-      'local-ai-agent:agent-main:session-id',
-      'dialog-old',
-    )
     window.addEventListener(OPEN_SYSTEM_APP_EVENT, openSystemApp)
     const user = userEvent.setup()
     render(<AgentsApp />)
@@ -327,9 +323,6 @@ describe('AgentsApp', () => {
     expect(first.params?.newDialogId).toEqual(expect.any(String))
     expect(first.params?.newDialogId?.length).toBeGreaterThan(0)
     expect(second.params?.newDialogId).not.toBe(first.params?.newDialogId)
-    expect(
-      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
-    ).toBeNull()
     window.removeEventListener(OPEN_SYSTEM_APP_EVENT, openSystemApp)
   })
 

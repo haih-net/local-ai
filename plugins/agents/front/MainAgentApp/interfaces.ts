@@ -88,7 +88,7 @@ export interface MainAgentSelectionController {
 /** Свойства окна диалога с конкретным агентом. */
 export interface MainAgentChatProps {
   readonly agent: AgentSummary
-  /** Идентификатор открытого диалога; без него окно продолжает активный тред. */
+  /** Идентификатор диалога из списка тредов; без него окно начинает новый тред. */
   readonly sessionId?: string
   /** Идентификатор запроса нового диалога: новое значение начинает пустой тред. */
   readonly newDialogId?: string

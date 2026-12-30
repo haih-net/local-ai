@@ -33,7 +33,7 @@ export interface AgentActivityEvent {
   readonly source: AgentActivitySource
   readonly type: AgentActivityType
   readonly agentId?: string
-  readonly conversationId?: string
+  readonly sessionId?: string
   readonly invocationId?: string
   readonly taskId?: string
   readonly turnId?: string
@@ -252,7 +252,6 @@ export interface AgentProviderModelCatalog {
 /** Тело запроса к потоковому HTTP-эндпоинту агента. */
 export interface AgentStreamRequest {
   readonly agentId: string
-  readonly conversationId: string
   readonly message: string
   readonly clientRequestId?: string
   readonly sessionId?: string

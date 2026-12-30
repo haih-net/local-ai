@@ -15,11 +15,7 @@ import {
   fetchAgentSettingsSchema,
 } from '../api/agentConfigs'
 import { fetchProviderModels } from '../api/models'
-import {
-  cancelAgentMessage,
-  resumeAgentMessage,
-  streamAgentMessage,
-} from '../api/agentStream'
+import { cancelAgentMessage, streamAgentMessage } from '../api/agentStream'
 import type {
   AgentActivityEvent,
   AgentConfigSchema,
@@ -27,10 +23,7 @@ import type {
   AgentDialog,
   AgentSummary,
 } from '../api/contracts'
-import {
-  ONBOARDING_DISMISSED_STORAGE_KEY,
-  storeActiveInvocation,
-} from './storage'
+import { ONBOARDING_DISMISSED_STORAGE_KEY } from './storage'
 import { MainAgentApp } from '.'
 
 vi.mock('../api/agents', () => ({
@@ -74,7 +67,6 @@ const mockedFetchDraft = vi.mocked(fetchAgentConfigDraft)
 const mockedCreateConfig = vi.mocked(createAgentConfig)
 const mockedFetchModels = vi.mocked(fetchProviderModels)
 const mockedStream = vi.mocked(streamAgentMessage)
-const mockedResume = vi.mocked(resumeAgentMessage)
 const mockedCancel = vi.mocked(cancelAgentMessage)
 
 const mainAgent: AgentSummary = {
@@ -183,7 +175,6 @@ const createStreamEvent = ({
   source: 'message',
   type,
   agentId: mainAgent.id,
-  conversationId: 'window-1',
   invocationId: 'inv-1',
   payload,
   createdAt: '2026-12-25T10:00:00.000Z',
@@ -287,9 +278,6 @@ describe('MainAgentApp', () => {
       'agent-main',
       'dialog-42',
     )
-    expect(
-      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
-    ).toBe('dialog-42')
 
     await sendMessage(user, 'Продолжаем')
 
@@ -321,7 +309,6 @@ describe('MainAgentApp', () => {
       agentId: 'agent-main',
       message: 'И ещё раз',
       sessionId: 'dialog-42',
-      conversationId: firstRequest?.conversationId,
     })
   })
 
@@ -414,7 +401,7 @@ describe('MainAgentApp', () => {
     ).toBeInTheDocument()
   })
 
-  it('начинает новый тред по запросу нового диалога и забывает активный тред', async () => {
+  it('начинает новый тред по запросу нового диалога и не продолжает прежний', async () => {
     mockedStream.mockImplementation(async (_request, options) => {
       options.onEvent(
         createStreamEvent({
@@ -433,17 +420,13 @@ describe('MainAgentApp', () => {
     )
 
     expect(await screen.findByText('Здравствуйте')).toBeInTheDocument()
-    expect(
-      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
-    ).toBe('dialog-42')
 
-    storeActiveInvocation('agent-main', {
-      turnId: 'turn-old',
-      agentId: 'agent-main',
-      conversationId: 'conversation-old',
-      prompt: 'Старый вопрос',
-      sessionId: 'dialog-42',
+    await sendMessage(user, 'Сообщение в открытом диалоге')
+    await waitFor(() => {
+      expect(mockedStream).toHaveBeenCalledTimes(1)
     })
+    await screen.findByText('Готово')
+
     view.rerender(
       <MainAgentApp
         params={{ agentId: 'agent-main', newDialogId: 'new-dialog-1' }}
@@ -454,23 +437,18 @@ describe('MainAgentApp', () => {
       expect(screen.queryByText('Здравствуйте')).not.toBeInTheDocument()
     })
     expect(
-      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
-    ).toBeNull()
-    expect(
-      window.localStorage.getItem(
-        'local-ai-agent:agent-main:active-invocation',
-      ),
-    ).toBeNull()
+      screen.queryByText('Сообщение в открытом диалоге'),
+    ).not.toBeInTheDocument()
 
     await sendMessage(user, 'Новый тред')
 
     expect(await screen.findByText('Готово')).toBeInTheDocument()
-    expect(mockedStream).toHaveBeenCalledTimes(1)
-    expect(mockedStream.mock.calls[0]?.[0]).toMatchObject({
+    expect(mockedStream).toHaveBeenCalledTimes(2)
+    expect(mockedStream.mock.calls[1]?.[0]).toMatchObject({
       agentId: 'agent-main',
       message: 'Новый тред',
     })
-    expect(mockedStream.mock.calls[0]?.[0]?.sessionId).toBeUndefined()
+    expect(mockedStream.mock.calls[1]?.[0]?.sessionId).toBeUndefined()
   })
 
   it('повторный «Новый диалог» после сообщения начинает новый тред', async () => {
@@ -503,6 +481,15 @@ describe('MainAgentApp', () => {
               content: 'Ответ в новом треде',
               sessionId: 'dialog-new-1',
             },
+          }),
+        )
+      })
+      .mockImplementation(async (_request, options) => {
+        options.onEvent(
+          createStreamEvent({
+            sequence: 3,
+            type: 'message.completed',
+            payload: { content: 'Продолжение нового треда' },
           }),
         )
       })
@@ -539,9 +526,14 @@ describe('MainAgentApp', () => {
     await screen.findByText('Ответ в новом треде')
 
     expect(mockedStream.mock.calls[1]?.[0]?.sessionId).toBeUndefined()
-    expect(
-      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
-    ).toBe('dialog-new-1')
+
+    await sendMessage(user, 'Третье сообщение')
+    await waitFor(() => {
+      expect(mockedStream).toHaveBeenCalledTimes(3)
+    })
+    await screen.findByText('Продолжение нового треда')
+
+    expect(mockedStream.mock.calls[2]?.[0]?.sessionId).toBe('dialog-new-1')
 
     view.rerender(
       <MainAgentApp
@@ -552,12 +544,102 @@ describe('MainAgentApp', () => {
     await waitFor(() => {
       expect(screen.queryByText('Ответ в новом треде')).not.toBeInTheDocument()
     })
-    expect(
-      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
-    ).toBeNull()
+
+    await sendMessage(user, 'Четвёртое сообщение')
+    await waitFor(() => {
+      expect(mockedStream).toHaveBeenCalledTimes(4)
+    })
+    await screen.findByText('Продолжение нового треда')
+
+    expect(mockedStream.mock.calls[3]?.[0]?.sessionId).toBeUndefined()
+  })
+
+  it('ведёт параллельные окна чата с независимыми sessionId', async () => {
+    mockedStream.mockImplementation(async (request, options) => {
+      const newSessionId =
+        request.message === 'Первый вопрос'
+          ? 'session-first'
+          : request.message === 'Второй вопрос'
+            ? 'session-second'
+            : undefined
+
+      options.onEvent(
+        createStreamEvent({
+          sequence: 1,
+          type: 'message.completed',
+          payload: {
+            content: `Ответ: ${request.message}`,
+            ...(newSessionId === undefined ? {} : { sessionId: newSessionId }),
+          },
+        }),
+      )
+    })
+
+    const user = userEvent.setup()
+    const firstWindow = render(
+      <MainAgentApp params={{ agentId: 'agent-main' }} />,
+    )
+
+    const secondWindow = render(
+      <MainAgentApp params={{ agentId: 'agent-main' }} />,
+    )
+
+    const first = within(firstWindow.container)
+    const second = within(secondWindow.container)
+
+    await first.findByText('Первый агент')
+    await second.findByText('Первый агент')
+
+    /** Отправляет сообщение в конкретном окне чата. */
+    const sendInWindow = async (
+      view: ReturnType<typeof within>,
+      text: string,
+    ): Promise<void> => {
+      await user.type(view.getByLabelText('Сообщение агенту'), text)
+      await user.click(view.getByRole('button', { name: 'Отправить' }))
+    }
+
+    await sendInWindow(first, 'Первый вопрос')
+    await first.findByText('Ответ: Первый вопрос')
+
+    await sendInWindow(second, 'Второй вопрос')
+    await second.findByText('Ответ: Второй вопрос')
+
+    await sendInWindow(first, 'Продолжение первого')
+    await first.findByText('Ответ: Продолжение первого')
+
+    await sendInWindow(second, 'Продолжение второго')
+    await second.findByText('Ответ: Продолжение второго')
+
+    const requestByMessage = (message: string) =>
+      mockedStream.mock.calls
+        .map((call) => call[0])
+        .find((request) => request.message === message)
+
+    expect(requestByMessage('Первый вопрос')?.sessionId).toBeUndefined()
+    expect(requestByMessage('Второй вопрос')?.sessionId).toBeUndefined()
+    expect(requestByMessage('Продолжение первого')?.sessionId).toBe(
+      'session-first',
+    )
+    expect(requestByMessage('Продолжение второго')?.sessionId).toBe(
+      'session-second',
+    )
+    expect(first.queryByText('Ответ: Второй вопрос')).not.toBeInTheDocument()
+    expect(second.queryByText('Ответ: Первый вопрос')).not.toBeInTheDocument()
   })
 
   it('оставляет открытый диалог, когда окно агента открывают без sessionId повторно', async () => {
+    mockedStream.mockImplementation(async (_request, options) => {
+      options.onEvent(
+        createStreamEvent({
+          sequence: 1,
+          type: 'message.completed',
+          payload: { content: 'Продолжаю диалог' },
+        }),
+      )
+    })
+
+    const user = userEvent.setup()
     const view = render(
       <MainAgentApp
         params={{ agentId: 'agent-main', sessionId: 'dialog-42' }}
@@ -570,9 +652,15 @@ describe('MainAgentApp', () => {
 
     expect(screen.getByText('Здравствуйте')).toBeInTheDocument()
     expect(screen.getByText('Отлично')).toBeInTheDocument()
-    expect(
-      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
-    ).toBe('dialog-42')
+
+    await sendMessage(user, 'Продолжаем открытый диалог')
+    await screen.findByText('Продолжаю диалог')
+
+    expect(mockedStream.mock.calls[0]?.[0]).toMatchObject({
+      agentId: 'agent-main',
+      message: 'Продолжаем открытый диалог',
+      sessionId: 'dialog-42',
+    })
   })
 
   it('открывает первого агента и шлёт запрос с его идентификатором', async () => {
@@ -739,11 +827,10 @@ describe('MainAgentApp', () => {
       agentId: 'agent-main',
       message: 'Второе сообщение',
       sessionId: 'session-42',
-      conversationId: firstRequest?.conversationId,
     })
   })
 
-  it('сохраняет sessionId в localStorage и восстанавливает его после перезагрузки', async () => {
+  it('держит sessionId в памяти окна и не пишет его в localStorage', async () => {
     mockedStream
       .mockImplementationOnce(async (_request, options) => {
         options.onEvent(
@@ -761,12 +848,12 @@ describe('MainAgentApp', () => {
           }),
         )
       })
-      .mockImplementationOnce(async (_request, options) => {
+      .mockImplementation(async (_request, options) => {
         options.onEvent(
           createStreamEvent({
             sequence: 3,
             type: 'message.completed',
-            payload: { content: 'Ответ после перезагрузки' },
+            payload: { content: 'Ответ в новом окне' },
           }),
         )
       })
@@ -782,28 +869,23 @@ describe('MainAgentApp', () => {
         screen.queryByRole('button', { name: 'Остановить' }),
       ).not.toBeInTheDocument()
     })
-    expect(
-      window.localStorage.getItem('local-ai-agent:agent-main:session-id'),
-    ).toBe('session-99')
+    expect(window.localStorage.length).toBe(0)
 
     view.unmount()
 
     render(<MainAgentApp />)
     await screen.findByText('Первый агент')
-    await sendMessage(user, 'Сообщение после перезагрузки')
-    await screen.findByText('Ответ после перезагрузки')
+    await sendMessage(user, 'Сообщение в новом окне')
+    await screen.findByText('Ответ в новом окне')
 
-    const firstRequest = mockedStream.mock.calls[0]?.[0]
     const reloadedRequest = mockedStream.mock.calls[1]?.[0]
 
     expect(reloadedRequest).toMatchObject({
       agentId: 'agent-main',
-      message: 'Сообщение после перезагрузки',
-      sessionId: 'session-99',
+      message: 'Сообщение в новом окне',
     })
-    expect(reloadedRequest?.conversationId).not.toBe(
-      firstRequest?.conversationId,
-    )
+    expect(reloadedRequest?.sessionId).toBeUndefined()
+    expect(window.localStorage.length).toBe(0)
   })
 
   it('показывает ошибку адаптера из события message.failed', async () => {
@@ -893,66 +975,11 @@ describe('MainAgentApp', () => {
     await screen.findByText('Первый агент')
 
     await sendMessage(user, 'Долгий запрос')
-    const invocationId = mockedStream.mock.calls[0]?.[0].clientRequestId
-
     view.unmount()
 
     expect(abortStream?.aborted).toBe(true)
     expect(mockedCancel).not.toHaveBeenCalled()
-    expect(
-      JSON.parse(
-        window.localStorage.getItem(
-          'local-ai-agent:agent-main:active-invocation',
-        ) ?? 'null',
-      ),
-    ).toMatchObject({ turnId: invocationId, prompt: 'Долгий запрос' })
-  })
-
-  it('восстанавливает активный вызов агента из localStorage после перезагрузки', async () => {
-    const turnId = 'restored-invocation'
-    storeActiveInvocation('agent-main', {
-      turnId,
-      agentId: 'agent-main',
-      conversationId: 'window-1',
-      prompt: 'Продолжь работу',
-    })
-    mockedResume.mockImplementation(async (_invocationId, _after, options) => {
-      options.onEvent(
-        createStreamEvent({
-          sequence: 1,
-          type: 'item.delta',
-          invocationId: turnId,
-          turnId: 'turn-1',
-          itemId: 'msg-1',
-          payload: { text: 'Продолжаю' },
-        }),
-      )
-      options.onEvent(
-        createStreamEvent({
-          sequence: 2,
-          type: 'message.completed',
-          invocationId: turnId,
-          payload: { content: 'Продолжаю', sessionId: 'session-42' },
-        }),
-      )
-    })
-
-    render(<MainAgentApp />)
-
-    expect(await screen.findByText('Продолжаю')).toBeInTheDocument()
-    expect(screen.getByText('Продолжь работу')).toBeInTheDocument()
-    expect(mockedResume).toHaveBeenCalledWith(
-      turnId,
-      0,
-      expect.objectContaining({ onEvent: expect.any(Function) }),
-    )
-    await waitFor(() => {
-      expect(
-        window.localStorage.getItem(
-          'local-ai-agent:agent-main:active-invocation',
-        ),
-      ).toBeNull()
-    })
+    expect(window.localStorage.length).toBe(0)
   })
 
   it('показывает ошибку загрузки агентов и повторяет запрос', async () => {

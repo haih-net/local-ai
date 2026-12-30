@@ -69,7 +69,6 @@ export interface ActivityRequest {
   readonly source: 'message' | 'task'
   readonly id: string
   readonly agentId?: string
-  readonly conversationId?: string
   readonly taskId?: string
   readonly title: string
   readonly prompt: string

@@ -51,7 +51,7 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
 
   const [input, setInput] = useState('')
   const messagesRef = useRef<HTMLDivElement>(null)
-  const hasDialog = sessionId !== undefined && sessionId.trim().length > 0
+  const hasDialog = activeSessionId !== undefined
 
   useEffect(() => {
     const container = messagesRef.current

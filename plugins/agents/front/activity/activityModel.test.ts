@@ -27,7 +27,6 @@ const createEvent = ({
   source: 'message',
   type,
   agentId: 'core-codex',
-  conversationId: 'window-1',
   invocationId: 'inv-1',
   payload,
   createdAt: `2026-12-25T10:00:0${Math.min(sequence, 9)}.000Z`,
@@ -128,7 +127,6 @@ describe('activityModel', () => {
     expect(request).toMatchObject({
       source: 'message',
       agentId: 'core-codex',
-      conversationId: 'window-1',
       prompt: 'Проверь файлы',
       status: 'succeeded',
       result: 'Готово',
@@ -162,14 +160,12 @@ describe('activityModel', () => {
         sequence: 1,
         type: 'message.accepted',
         invocationId: 'ui-inv',
-        conversationId: 'window-1',
         payload: { text: 'Из окна' },
       }),
       createEvent({
         sequence: 2,
         type: 'message.accepted',
         invocationId: 'curl-inv',
-        conversationId: 'curl-1',
         payload: { text: 'Из curl' },
       }),
     ])
@@ -184,7 +180,6 @@ describe('activityModel', () => {
         sequence: 3,
         type: 'message.completed',
         invocationId: 'curl-inv',
-        conversationId: 'curl-1',
         payload: { content: 'Ответ curl' },
       }),
     )

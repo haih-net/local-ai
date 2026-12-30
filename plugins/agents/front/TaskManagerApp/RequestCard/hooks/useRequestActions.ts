@@ -125,7 +125,6 @@ export const useRequestActions = (
         await streamAgentMessage(
           {
             agentId,
-            conversationId: request.conversationId ?? clientRequestId,
             message,
             clientRequestId,
             ...(request.sessionId === undefined
@@ -136,13 +135,7 @@ export const useRequestActions = (
         )
       }, 'Не удалось отправить сообщение')
     },
-    [
-      request.conversationId,
-      request.agentId,
-      request.sessionId,
-      request.source,
-      run,
-    ],
+    [request.agentId, request.sessionId, request.source, run],
   )
 
   /** Передаёт ответ на ожидающий запрос подтверждения или ввода. */

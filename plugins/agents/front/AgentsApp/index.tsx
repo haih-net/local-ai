@@ -14,7 +14,6 @@ import { deleteAgent, fetchAgents, updateAgent } from '../api/agents'
 import { createClientId } from '../api/clientId'
 import { createDefaultAgent } from '../api/defaultAgent'
 import type { AgentConfigDocument, AgentSummary } from '../api/contracts'
-import { clearStoredSessionId } from '../MainAgentApp/storage'
 import { AgentsAppAgentDetails } from './AgentDetails'
 import { AgentsAppAgentList } from './AgentList'
 import { AgentsAppConfirmDialog } from './ConfirmDialog'
@@ -115,7 +114,6 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
     if (activeAgent === undefined) {
       return
     }
-    clearStoredSessionId(activeAgent.id)
     openSystemApp('main-agent', {
       agentId: activeAgent.id,
       newDialogId: createClientId(),

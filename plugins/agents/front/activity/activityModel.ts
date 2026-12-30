@@ -161,7 +161,7 @@ const getRequestKey = (event: AgentActivityEvent): string | undefined => {
     return taskId === undefined ? undefined : getTaskRequestKey(taskId)
   }
 
-  const invocationId = event.invocationId ?? event.conversationId
+  const invocationId = event.invocationId ?? event.sessionId
   return invocationId === undefined ? undefined : `message:${invocationId}`
 }
 
@@ -170,7 +170,7 @@ const createActivityRequest = (
   event: AgentActivityEvent,
   key: string,
 ): ActivityRequest => {
-  const id = event.taskId ?? event.invocationId ?? event.conversationId ?? key
+  const id = event.taskId ?? event.invocationId ?? event.sessionId ?? key
   const shortId = id.slice(0, 8)
 
   return {
@@ -178,9 +178,7 @@ const createActivityRequest = (
     source: event.source,
     id,
     ...(event.agentId === undefined ? {} : { agentId: event.agentId }),
-    ...(event.conversationId === undefined
-      ? {}
-      : { conversationId: event.conversationId }),
+    ...(event.sessionId === undefined ? {} : { sessionId: event.sessionId }),
     ...(event.taskId === undefined ? {} : { taskId: event.taskId }),
     title: event.source === 'task' ? `Задача ${shortId}` : `Запрос ${shortId}`,
     prompt: '',
@@ -418,7 +416,8 @@ const applyMessageEvent = (
       }
     }
     case 'session.changed': {
-      const sessionId = readJsonString(event.payload, 'sessionId')
+      const sessionId =
+        readJsonString(event.payload, 'sessionId') ?? event.sessionId
 
       return sessionId === undefined ? request : { ...request, sessionId }
     }
@@ -446,7 +445,8 @@ const applyMessageEvent = (
     }
     case 'message.completed': {
       const content = readJsonString(event.payload, 'content')
-      const sessionId = readJsonString(event.payload, 'sessionId')
+      const sessionId =
+        readJsonString(event.payload, 'sessionId') ?? event.sessionId
 
       return {
         ...finishOpenEntries(request, 'succeeded'),
@@ -1019,9 +1019,7 @@ const withEventMetadata = (
   updatedAt: event.createdAt,
   lastSequence: Math.max(request.lastSequence, event.sequence),
   ...(event.agentId === undefined ? {} : { agentId: event.agentId }),
-  ...(event.conversationId === undefined
-    ? {}
-    : { conversationId: event.conversationId }),
+  ...(event.sessionId === undefined ? {} : { sessionId: event.sessionId }),
   ...(event.taskId === undefined ? {} : { taskId: event.taskId }),
 })
 

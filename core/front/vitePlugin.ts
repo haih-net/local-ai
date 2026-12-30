@@ -1,15 +1,13 @@
 import { readFile, readdir } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 
+import { FRONT_CHANGED_EVENT } from '../contracts/front.ts'
 import { parsePluginManifest } from '../contracts/manifest.ts'
-import { matchesPluginWatch } from '../contracts/watch.ts'
 import type { Plugin } from 'vite'
 
 const PLUGINS_ROOT = resolve('plugins')
 const VIRTUAL_MODULE_ID = 'virtual:local-ai/front-plugins'
 const RESOLVED_VIRTUAL_MODULE_ID = `\0${VIRTUAL_MODULE_ID}`
-const REVISION_PARAM = 'local-ai-revision'
-const IMPORT_PATTERN = /(\b(?:from|import)\s*(?:\(\s*)?)(['"])([^'"\n]+)\2/g
 const PROTECTED_SERVER_DIRECTORIES = [
   'core/server',
   'core/agents',
@@ -21,6 +19,15 @@ const PROTECTED_ROOT_FILES = new Set([
   'pnpm-lock.yaml',
   'pnpm-workspace.yaml',
 ])
+
+/** Каталоги исходников интерфейса, изменения которых предлагают обновление. */
+const FRONT_DIRECTORIES = ['front', 'core/front', 'plugins']
+
+/** Файлы тестов и историй не влияют на работающий интерфейс. */
+const SKIPPED_SOURCE = /\.(?:test|stories)\.[^/]+$/
+
+/** Собирает изменения пачки файлов в одно предложение обновиться. */
+const CHANGE_DEBOUNCE_MS = 100
 
 /** Проверяет, что изменение файла не должно перезапускать Vite и основной сервер. */
 export const isCoreWatchIgnored = (
@@ -52,6 +59,25 @@ export const isCoreWatchIgnored = (
   }
 
   return PROTECTED_SERVER_DIRECTORIES.some(
+    (directory) =>
+      relativePath === directory || relativePath.startsWith(`${directory}/`),
+  )
+}
+
+/** Проверяет, относится ли файл к исходникам интерфейса, за которыми следит разработчик. */
+export const isFrontSourceFile = (
+  filePath: string,
+  projectRoot = resolve('.'),
+): boolean => {
+  const relativePath = relative(projectRoot, resolve(filePath))
+    .split(sep)
+    .join('/')
+
+  if (relativePath.startsWith('..') || SKIPPED_SOURCE.test(relativePath)) {
+    return false
+  }
+
+  return FRONT_DIRECTORIES.some(
     (directory) =>
       relativePath === directory || relativePath.startsWith(`${directory}/`),
   )
@@ -102,7 +128,7 @@ const discoverFrontPlugins = async (): Promise<DiscoveredFrontPlugin[]> => {
   )
 }
 
-/** Формирует ESM-описание загрузчиков с ревизией для точечной перезагрузки модулей. */
+/** Формирует ESM-список фронтовых плагинов, найденных в манифестах. */
 const createVirtualModule = (
   plugins: readonly DiscoveredFrontPlugin[],
 ): string => {
@@ -111,63 +137,14 @@ const createVirtualModule = (
 
     return `  {
     manifest: ${JSON.stringify(manifest)},
-    load: (revision) => revision === 0
-      ? import(${JSON.stringify(specifier)})
-      : import(/* @vite-ignore */ \`${specifier}?local-ai-revision=\${revision}\`),
+    load: () => import(${JSON.stringify(specifier)}),
   }`
   })
 
   return `export const frontPluginEntries = [\n${entries.join(',\n')}\n]\n`
 }
 
-/** Извлекает ревизию из идентификатора модуля, перезагружаемого без страницы. */
-const readRevision = (id: string): string | undefined => {
-  const queryStart = id.indexOf('?')
-
-  if (queryStart === -1) {
-    return undefined
-  }
-
-  return (
-    new URLSearchParams(id.slice(queryStart + 1)).get(REVISION_PARAM) ??
-    undefined
-  )
-}
-
-/** Добавляет ревизию к импорту, чтобы браузер не взял изменённый модуль из кеша. */
-const withRevision = (specifier: string, revision: string): string =>
-  `${specifier}${specifier.includes('?') ? '&' : '?'}${REVISION_PARAM}=${revision}`
-
-/** Подставляет свежий граф плагина в относительные и публичные межплагинные импорты. */
-const rewritePluginImports = (
-  source: string,
-  revision: string,
-  entryByAlias: ReadonlyMap<string, string>,
-): string =>
-  source.replace(
-    IMPORT_PATTERN,
-    (match, prefix: string, quote: string, specifier: string) => {
-      const pluginAlias = [...entryByAlias.keys()].find(
-        (alias) => specifier === alias || specifier.startsWith(`${alias}/`),
-      )
-
-      if (pluginAlias !== undefined) {
-        const entryUrl = entryByAlias.get(pluginAlias)
-
-        if (entryUrl !== undefined) {
-          return `${prefix}${quote}${withRevision(entryUrl, revision)}${quote}`
-        }
-      }
-
-      if (specifier.startsWith('./') || specifier.startsWith('../')) {
-        return `${prefix}${quote}${withRevision(specifier, revision)}${quote}`
-      }
-
-      return match
-    },
-  )
-
-/** Подключает манифесты плагинов к Vite и изолирует их горячую перезагрузку от ядра. */
+/** Подключает манифесты плагинов к Vite и сообщает об изменениях вместо их применения. */
 export const localAiPluginsPlugin = (): Plugin => ({
   name: 'local-ai:plugins',
   resolveId: (id) =>
@@ -176,28 +153,6 @@ export const localAiPluginsPlugin = (): Plugin => ({
     id === RESOLVED_VIRTUAL_MODULE_ID
       ? createVirtualModule(await discoverFrontPlugins())
       : null,
-  transform: async (source, id) => {
-    const revision = readRevision(id)
-
-    if (revision === undefined) {
-      return null
-    }
-
-    const plugins = await discoverFrontPlugins()
-    const entryByAlias = new Map(
-      plugins.map((plugin) => {
-        const entryUrl = `/${relative(resolve('.'), plugin.entryPath)
-          .split(sep)
-          .join('/')}`
-
-        return [`@local-ai/${plugin.manifest.id}`, entryUrl] as const
-      }),
-    )
-
-    const rewritten = rewritePluginImports(source, revision, entryByAlias)
-
-    return rewritten === source ? null : { code: rewritten, map: null }
-  },
   configResolved(config) {
     if (config.command !== 'serve' || config.server.watch === null) {
       return
@@ -228,58 +183,32 @@ export const localAiPluginsPlugin = (): Plugin => ({
       ignored: [...previous, ignoreMatcher],
     }
   },
+  handleHotUpdate({ file }) {
+    return isFrontSourceFile(file) ? [] : undefined
+  },
   configureServer(server) {
-    /** Находит плагин-владельца изменённого файла и уведомляет только его интерфейс. */
-    const notifyPluginChange = (filePath: string): void => {
-      const absolutePath = resolve(filePath)
-      const pluginDirectory = relative(PLUGINS_ROOT, absolutePath).split(sep)[0]
+    const projectRoot = resolve(server.config.root)
+    let timer: NodeJS.Timeout | undefined
 
-      if (pluginDirectory === undefined || pluginDirectory.startsWith('..')) {
+    /** Сообщает открытому интерфейсу, что исходники изменились и нужен перезапуск. */
+    const notifyFrontChange = (filePath: string): void => {
+      if (!isFrontSourceFile(filePath, projectRoot) || timer !== undefined) {
         return
       }
 
-      const manifestPath = join(PLUGINS_ROOT, pluginDirectory, 'plugin.json')
-
-      void readFile(manifestPath, 'utf8')
-        .then((source) => {
-          const manifest = parsePluginManifest(
-            JSON.parse(source) as unknown,
-            manifestPath,
-          )
-
-          const pluginPath = relative(
-            join(PLUGINS_ROOT, pluginDirectory),
-            absolutePath,
-          )
-
-          if (matchesPluginWatch(manifest, pluginPath)) {
-            server.ws.send({
-              type: 'custom',
-              event: 'local-ai:plugin-changed',
-              data: { pluginId: manifest.id },
-            })
-          }
+      timer = setTimeout(() => {
+        timer = undefined
+        server.ws.send({
+          type: 'custom',
+          event: FRONT_CHANGED_EVENT,
+          data: { file: relative(projectRoot, resolve(filePath)) },
         })
-        .catch((error: unknown) => {
-          server.config.logger.error(
-            `Манифест плагина ${manifestPath} не прочитан: ${String(error)}`,
-          )
-          server.ws.send({
-            type: 'custom',
-            event: 'local-ai:plugin-changed',
-            data: { pluginId: pluginDirectory, invalidManifest: true },
-          })
-        })
+      }, CHANGE_DEBOUNCE_MS)
+
+      timer.unref()
     }
 
-    /** Не допускает штатный полный reload страницы для файлов внутри плагинов. */
-    server.watcher.on('change', (filePath) => notifyPluginChange(filePath))
-    server.watcher.on('add', (filePath) => notifyPluginChange(filePath))
-    server.watcher.on('unlink', (filePath) => notifyPluginChange(filePath))
-  },
-  handleHotUpdate({ file }) {
-    const pluginPath = relative(PLUGINS_ROOT, resolve(file))
-
-    return pluginPath.startsWith('..') ? undefined : []
+    server.watcher.on('all', (_event, filePath) => notifyFrontChange(filePath))
+    server.httpServer?.once('close', () => clearTimeout(timer))
   },
 })

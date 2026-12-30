@@ -273,6 +273,7 @@ export const createCoreServer = async (
     try {
       const { createServer: createViteServer } = await import('vite')
       vite = await createViteServer({
+        cacheDir: resolve('node_modules/.vite', `port-${port}`),
         server: {
           middlewareMode: true,
           port: listeningPort,

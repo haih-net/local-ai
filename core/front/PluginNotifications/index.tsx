@@ -10,7 +10,7 @@ const createDismissHandler =
   () =>
     onDismiss(notificationId)
 
-/** Показывает уведомления о сбоях модулей, не размонтируя работающий интерфейс. */
+/** Показывает уведомления о сбоях модулей и правках исходников, не размонтируя интерфейс. */
 export const PluginNotifications: React.FC<PluginNotificationsProps> = ({
   notifications,
   onDismiss,
@@ -25,6 +25,12 @@ export const PluginNotifications: React.FC<PluginNotificationsProps> = ({
         <CoreSnackbar
           key={notification.id}
           onDismiss={createDismissHandler(notification.id, onDismiss)}
+          {...(notification.action === undefined
+            ? {}
+            : {
+                actionLabel: notification.action.label,
+                onAction: notification.action.run,
+              })}
         >
           {notification.message}
         </CoreSnackbar>

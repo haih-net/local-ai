@@ -4,9 +4,5 @@
   "name": "Desktop shell",
   "version": "0.1.0",
   "dependencies": ["ui-kit"],
-  "front": "./front/index.ts",
-  "watch": {
-    "include": ["front"],
-    "ignore": ["**/*.test.*", "**/*.stories.*"]
-  }
+  "front": "./front/index.ts"
 }

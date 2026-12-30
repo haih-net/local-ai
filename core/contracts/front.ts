@@ -61,7 +61,6 @@ export interface FrontPluginSnapshot {
   readonly activePluginIds: readonly string[]
   readonly contributions: FrontPluginContributions
   readonly issues: readonly FrontPluginIssue[]
-  readonly revision: number
 }
 
 /** Опции регистрации корневого provider. */
@@ -98,7 +97,7 @@ export interface FrontPluginModule {
 /** Запись загрузчика, собранная из манифеста плагина. */
 export interface FrontPluginEntry {
   readonly manifest: PluginManifest
-  readonly load: (revision: number) => Promise<FrontPluginModule>
+  readonly load: () => Promise<FrontPluginModule>
 }
 
 /** Граница восстановления с необязательным резервным интерфейсом. */
@@ -106,7 +105,6 @@ export interface PluginErrorBoundaryProps {
   readonly children: ReactNode
   readonly fallback: ReactNode | ((error: Error) => ReactNode)
   readonly onError?: (error: Error) => void
-  readonly resetKey?: string
 }
 
 /** Адрес единого GraphQL-эндпоинта ядра. */
@@ -120,6 +118,9 @@ export interface OpenSystemAppEventDetail {
   readonly appId: string
   readonly params?: Readonly<Record<string, string>>
 }
+
+/** Событие Vite о том, что исходники интерфейса изменились и нужен перезапуск приложения. */
+export const FRONT_CHANGED_EVENT = 'local-ai:front-changed'
 
 /** Событие окна об изменении состава агентов. */
 export const AGENT_LIST_CHANGED_EVENT = 'local-ai:agents-changed'

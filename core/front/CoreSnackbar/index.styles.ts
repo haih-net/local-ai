@@ -1,5 +1,35 @@
 import { styled } from '@linaria/react'
 
+/** Располагает кнопки уведомления ядра в один ряд. */
+export const CoreSnackbarActionsStyled = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+`
+
+/** Формирует кнопку действия уведомления ядра. */
+export const CoreSnackbarActionButtonStyled = styled.button`
+  min-height: 1.9rem;
+  padding: 0.3rem 0.7rem;
+  border: 0;
+  border-radius: 0.35rem;
+  background: #e95420;
+  color: #fbf7fa;
+  font:
+    600 0.8rem/1.2 Ubuntu,
+    sans-serif;
+  cursor: pointer;
+
+  &:hover {
+    background: #f06a3b;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #fbf7fa;
+    outline-offset: 2px;
+  }
+`
+
 /** Формирует кнопку закрытия уведомления ядра. */
 export const CoreSnackbarDismissButtonStyled = styled.button`
   min-height: 1.9rem;

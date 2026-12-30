@@ -1,80 +1,29 @@
 import type React from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type {
   FrontPluginEntry,
   FrontPluginIssue,
-  FrontPluginModule,
   FrontPluginSnapshot,
 } from '../../contracts/front'
 import { CoreSkeleton } from '../CoreSkeleton'
+import { subscribeFrontChanges } from '../frontChanges'
 import { PluginErrorBoundary } from '../PluginErrorBoundary'
 import { PluginNotifications } from '../PluginNotifications'
 import type { PluginNotification } from '../PluginNotifications/interfaces'
-import {
-  activateFrontPlugins,
-  EMPTY_FRONT_PLUGIN_CONTRIBUTIONS,
-  wrapWithFrontProviders,
-} from '../plugin-runtime'
+import { activateFrontPlugins, wrapWithFrontProviders } from '../plugin-runtime'
 
 interface FrontPluginHostProps {
   readonly entries: readonly FrontPluginEntry[]
 }
 
-const initialSnapshot: FrontPluginSnapshot = {
-  activePluginIds: [],
-  contributions: EMPTY_FRONT_PLUGIN_CONTRIBUTIONS,
-  issues: [],
-  revision: 0,
-}
-
-/** Определяет плагины, которые должны загрузить новый код вместе с изменённым основанием. */
-const getInvalidatedPluginIds = (
-  entries: readonly FrontPluginEntry[],
-  changedPluginId: string,
-): ReadonlySet<string> => {
-  const invalidated = new Set([changedPluginId])
-  let expanded = true
-
-  while (expanded) {
-    expanded = false
-
-    for (const entry of entries) {
-      if (
-        !invalidated.has(entry.manifest.id) &&
-        entry.manifest.dependencies.some((dependencyId) =>
-          invalidated.has(dependencyId),
-        )
-      ) {
-        invalidated.add(entry.manifest.id)
-        expanded = true
-      }
-    }
-  }
-
-  return invalidated
-}
-
-/** Извлекает идентификатор плагина из недоверенного payload события Vite. */
-const readChangedPluginId = (payload: unknown): string | undefined => {
-  if (
-    typeof payload !== 'object' ||
-    payload === null ||
-    !('pluginId' in payload) ||
-    typeof payload.pluginId !== 'string'
-  ) {
-    return undefined
-  }
-
-  return payload.pluginId
-}
+/** Идентификатор уведомления о правках исходников интерфейса. */
+const FRONT_CHANGED_NOTIFICATION_ID = 'core:front-changed'
 
 /** Загружает фронтовые плагины и передаёт оболочке только их публичные вклады. */
 export const FrontPluginHost: React.FC<FrontPluginHostProps> = ({
   entries,
 }) => {
-  const [snapshot, setSnapshot] = useState(initialSnapshot)
-  const [isInitialLoading, setIsInitialLoading] = useState(true)
+  const [snapshot, setSnapshot] = useState<FrontPluginSnapshot>()
   const [loadingError, setLoadingError] = useState<Error>()
   const [renderIssues, setRenderIssues] = useState<readonly FrontPluginIssue[]>(
     [],
@@ -84,101 +33,31 @@ export const FrontPluginHost: React.FC<FrontPluginHostProps> = ({
     ReadonlySet<string>
   >(new Set())
 
-  const latestRevision = useRef(0)
-  const hasLoaded = useRef(false)
-  const moduleCache = useRef(new Map<string, FrontPluginModule>())
+  const [isUpdateAvailable, setIsUpdateAvailable] = useState(false)
 
-  /** Запускает новый снимок плагинов, не перезагружая документ ядра. */
-  const refresh = useCallback(
-    async (revision: number, changedPluginId?: string): Promise<void> => {
-      if (revision < latestRevision.current) {
-        return
-      }
+  useEffect(() => {
+    let isCancelled = false
 
-      latestRevision.current = revision
-      const isInitialLoad = !hasLoaded.current
-
-      if (isInitialLoad) {
-        setIsInitialLoading(true)
-        setLoadingError(undefined)
-      }
-
-      try {
-        const invalidated = new Set(
-          changedPluginId === undefined
-            ? []
-            : getInvalidatedPluginIds(entries, changedPluginId),
-        )
-
-        const entriesForRevision = entries.map((entry) => ({
-          manifest: entry.manifest,
-          load: async (moduleRevision: number): Promise<FrontPluginModule> => {
-            const cached = moduleCache.current.get(entry.manifest.id)
-
-            if (cached !== undefined && !invalidated.has(entry.manifest.id)) {
-              return cached
-            }
-
-            const module = await entry.load(
-              invalidated.has(entry.manifest.id) ? moduleRevision : 0,
-            )
-
-            moduleCache.current.set(entry.manifest.id, module)
-            return module
-          },
-        }))
-
-        const nextSnapshot = await activateFrontPlugins(
-          entriesForRevision,
-          revision,
-        )
-
-        if (revision !== latestRevision.current) {
-          return
+    void activateFrontPlugins(entries)
+      .then((nextSnapshot) => {
+        if (!isCancelled) {
+          setSnapshot(nextSnapshot)
         }
-
-        hasLoaded.current = true
-        setSnapshot(nextSnapshot)
-        setRenderIssues([])
-        setDismissedNotificationIds(new Set())
-        setLoadingError(undefined)
-      } catch (error) {
-        if (revision === latestRevision.current) {
+      })
+      .catch((error: unknown) => {
+        if (!isCancelled) {
           setLoadingError(
             error instanceof Error ? error : new Error(String(error)),
           )
         }
-      } finally {
-        if (isInitialLoad && revision === latestRevision.current) {
-          setIsInitialLoading(false)
-        }
-      }
-    },
-    [entries],
-  )
+      })
 
-  useEffect(() => {
-    void refresh(0)
-  }, [refresh])
-
-  useEffect(() => {
-    if (import.meta.hot === undefined) {
-      return
+    return () => {
+      isCancelled = true
     }
+  }, [entries])
 
-    /** Пересобирает вклады после изменения файлов только внутри разрешённых плагинов. */
-    const handlePluginChange = (payload: unknown): void => {
-      const pluginId = readChangedPluginId(payload)
-
-      if (pluginId !== undefined) {
-        void refresh(Date.now(), pluginId)
-      }
-    }
-
-    import.meta.hot.on('local-ai:plugin-changed', handlePluginChange)
-    return () =>
-      import.meta.hot?.off('local-ai:plugin-changed', handlePluginChange)
-  }, [refresh])
+  useEffect(() => subscribeFrontChanges(() => setIsUpdateAvailable(true)), [])
 
   const pluginNames = useMemo(
     () =>
@@ -201,11 +80,20 @@ export const FrontPluginHost: React.FC<FrontPluginHostProps> = ({
     [],
   )
 
+  /** Применяет правки исходников полной перезагрузкой приложения. */
+  const reloadApplication = useCallback((): void => {
+    window.location.reload()
+  }, [])
+
   const notifications = useMemo<readonly PluginNotification[]>(() => {
     const notices = new Map<string, PluginNotification>()
 
     /** Добавляет уведомление с именем плагина, если пользователь его не закрыл. */
-    const addNotice = (pluginId: string | undefined, message: string): void => {
+    const addNotice = (
+      pluginId: string | undefined,
+      message: string,
+      action?: PluginNotification['action'],
+    ): void => {
       const id = `${pluginId ?? 'core'}:${message}`
 
       if (dismissedNotificationIds.has(id)) {
@@ -221,6 +109,7 @@ export const FrontPluginHost: React.FC<FrontPluginHostProps> = ({
         id,
         message:
           pluginName === undefined ? message : `${pluginName}: ${message}`,
+        ...(action === undefined ? {} : { action }),
       })
     }
 
@@ -231,12 +120,20 @@ export const FrontPluginHost: React.FC<FrontPluginHostProps> = ({
       )
     }
 
-    for (const issue of snapshot.issues) {
+    for (const issue of snapshot?.issues ?? []) {
       addNotice(issue.pluginId, issue.message)
     }
 
     for (const issue of renderIssues) {
       addNotice(issue.pluginId, issue.message)
+    }
+
+    if (isUpdateAvailable) {
+      notices.set(FRONT_CHANGED_NOTIFICATION_ID, {
+        id: FRONT_CHANGED_NOTIFICATION_ID,
+        message: 'Исходники интерфейса изменились. Обновите приложение.',
+        action: { label: 'Обновиться', run: reloadApplication },
+      })
     }
 
     return [...notices.values()]
@@ -245,10 +142,12 @@ export const FrontPluginHost: React.FC<FrontPluginHostProps> = ({
     loadingError,
     pluginNames,
     renderIssues,
-    snapshot.issues,
+    isUpdateAvailable,
+    reloadApplication,
+    snapshot,
   ])
 
-  /** Скрывает уведомление до следующей перезагрузки модулей. */
+  /** Скрывает уведомление до следующего сбоя или правки исходников. */
   const handleDismissNotification = useCallback(
     (notificationId: string): void => {
       setDismissedNotificationIds((current) =>
@@ -259,6 +158,10 @@ export const FrontPluginHost: React.FC<FrontPluginHostProps> = ({
   )
 
   const content = useMemo(() => {
+    if (snapshot === undefined) {
+      return <CoreSkeleton />
+    }
+
     const shell = snapshot.contributions.shell
 
     /** Создаёт обработчик ошибки рендера для плагина-владельца. */
@@ -276,7 +179,6 @@ export const FrontPluginHost: React.FC<FrontPluginHostProps> = ({
       <PluginErrorBoundary
         fallback={<CoreSkeleton />}
         onError={createErrorReporter(shell.sourcePluginId)}
-        resetKey={String(snapshot.revision)}
       >
         <Shell
           apps={snapshot.contributions.systemApps}
@@ -295,7 +197,6 @@ export const FrontPluginHost: React.FC<FrontPluginHostProps> = ({
           <PluginErrorBoundary
             fallback={<CoreSkeleton />}
             onError={createErrorReporter(provider.sourcePluginId)}
-            resetKey={String(snapshot.revision)}
           >
             <Provider>{children}</Provider>
           </PluginErrorBoundary>
@@ -304,7 +205,7 @@ export const FrontPluginHost: React.FC<FrontPluginHostProps> = ({
     )
   }, [reportPluginError, snapshot])
 
-  if (isInitialLoading) {
+  if (snapshot === undefined && loadingError === undefined) {
     return <CoreSkeleton />
   }
 

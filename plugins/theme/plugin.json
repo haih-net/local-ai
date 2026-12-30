@@ -4,9 +4,5 @@
   "name": "Theme and appearance",
   "version": "0.1.0",
   "dependencies": [],
-  "front": "./front/index.ts",
-  "watch": {
-    "include": ["front"],
-    "ignore": ["**/*.test.*", "**/*.stories.*"]
-  }
+  "front": "./front/index.ts"
 }

@@ -205,7 +205,6 @@ const orderFrontPluginEntries = (
 /** Запускает доступные фронтовые плагины, сохраняя работоспособность ядра при сбоях. */
 export const activateFrontPlugins = async (
   entries: readonly FrontPluginEntry[],
-  revision = 0,
 ): Promise<FrontPluginSnapshot> => {
   const ordered = orderFrontPluginEntries(entries)
   const activation: { contributions: FrontPluginContributions } = {
@@ -236,7 +235,7 @@ export const activateFrontPlugins = async (
     )
 
     try {
-      const module = await entry.load(revision)
+      const module = await entry.load()
 
       if (module.default.id !== entry.manifest.id) {
         throw new Error(
@@ -261,7 +260,6 @@ export const activateFrontPlugins = async (
     activePluginIds,
     contributions: activation.contributions,
     issues,
-    revision,
   }
 }
 

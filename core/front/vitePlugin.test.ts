@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { isCoreWatchIgnored } from './vitePlugin'
+import { isCoreWatchIgnored, isFrontSourceFile } from './vitePlugin'
 
 const projectRoot = resolve('/project')
 const protectedFiles = new Set([
@@ -41,7 +41,7 @@ describe('isCoreWatchIgnored', () => {
     'plugins/agents/front/index.tsx',
     'plugins/agents/server/index.ts',
     'wiki/architecture/core-resilience.md',
-  ])('оставляет горячую перезагрузку интерфейса для %s', (filePath) => {
+  ])('оставляет слежение за интерфейсом для %s', (filePath) => {
     expect(
       isCoreWatchIgnored(
         resolve(projectRoot, filePath),
@@ -58,6 +58,37 @@ describe('isCoreWatchIgnored', () => {
         protectedFiles,
         projectRoot,
       ),
+    ).toBe(false)
+  })
+})
+
+describe('isFrontSourceFile', () => {
+  it.each([
+    'front/App/index.tsx',
+    'core/front/FrontPluginHost/index.tsx',
+    'plugins/agents/front/AgentsApp/index.tsx',
+    'plugins/ui-kit/front/ui/Button/index.tsx',
+  ])('относит %s к исходникам интерфейса', (filePath) => {
+    expect(isFrontSourceFile(resolve(projectRoot, filePath), projectRoot)).toBe(
+      true,
+    )
+  })
+
+  it.each([
+    'plugins/agents/front/AgentsApp/index.test.tsx',
+    'plugins/ui-kit/front/ui/Button/index.stories.tsx',
+    'core/server/createCoreServer.ts',
+    'wiki/architecture/core-resilience.md',
+    '.env',
+  ])('не считает %s правкой интерфейса', (filePath) => {
+    expect(isFrontSourceFile(resolve(projectRoot, filePath), projectRoot)).toBe(
+      false,
+    )
+  })
+
+  it('не затрагивает файлы вне корня проекта', () => {
+    expect(
+      isFrontSourceFile(resolve('/other/front/App/index.tsx'), projectRoot),
     ).toBe(false)
   })
 })

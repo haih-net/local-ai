@@ -1,7 +1,7 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
-import { vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
   FrontPluginEntry,
@@ -9,6 +9,22 @@ import type {
   SystemShellProps,
 } from '../../contracts/front'
 import { FrontPluginHost } from '.'
+
+const frontChangeListeners = new Set<() => void>()
+
+vi.mock('../frontChanges', () => ({
+  subscribeFrontChanges: (listener: () => void): (() => void) => {
+    frontChangeListeners.add(listener)
+    return () => frontChangeListeners.delete(listener)
+  },
+}))
+
+/** Сообщает интерфейсу о правке исходников, как это делает Vite. */
+const notifyFrontChanged = (): void => {
+  for (const listener of frontChangeListeners) {
+    listener()
+  }
+}
 
 /** Создаёт манифест плагина для изолированного теста загрузчика. */
 const createManifest = (id: string, name: string) =>
@@ -72,6 +88,10 @@ const createFailingEntry = (): FrontPluginEntry => ({
 })
 
 describe('FrontPluginHost', () => {
+  beforeEach(() => {
+    frontChangeListeners.clear()
+  })
+
   it('показывает общий скелетон, пока интерфейсные модули загружаются', () => {
     const pendingModule = new Promise<FrontPluginModule>(() => undefined)
 
@@ -139,5 +159,37 @@ describe('FrontPluginHost', () => {
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByText('Рабочий стол')).toBeInTheDocument()
+  })
+
+  it('предлагает обновиться после правки исходников и перезагружает приложение', async () => {
+    const user = userEvent.setup()
+    const reload = vi.fn()
+    const originalLocation = window.location
+
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...originalLocation, reload },
+    })
+
+    try {
+      render(<FrontPluginHost entries={[createShellEntry()]} />)
+      await screen.findByText('Рабочий стол')
+      expect(screen.queryByRole('button', { name: 'Обновиться' })).toBeNull()
+
+      await act(async () => {
+        notifyFrontChanged()
+      })
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Исходники интерфейса изменились')
+      await user.click(screen.getByRole('button', { name: 'Обновиться' }))
+
+      expect(reload).toHaveBeenCalledTimes(1)
+    } finally {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: originalLocation,
+      })
+    }
   })
 })

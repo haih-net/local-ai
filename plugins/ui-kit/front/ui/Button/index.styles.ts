@@ -94,4 +94,29 @@ export const ButtonStyled = styled.button`
     padding: 0.65rem 1.2rem;
     font-size: 1rem;
   }
+
+  &[data-round='true'] {
+    width: 2.25rem;
+    height: 2.25rem;
+    min-height: 0;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  &[data-round='true'][data-size='small'] {
+    width: 1.9rem;
+    height: 1.9rem;
+    padding: 0;
+  }
+
+  &[data-round='true'][data-size='large'] {
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+  }
+
+  &[data-round='true'] > span > svg {
+    width: 1.15rem;
+    height: 1.15rem;
+  }
 `

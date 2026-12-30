@@ -9,6 +9,7 @@ import type { ButtonProps } from './interfaces'
 export const Button: React.FC<ButtonProps> = ({
   children,
   icon,
+  isRound = false,
   size = 'medium',
   variant = 'default',
   ...ariaProps
@@ -23,6 +24,7 @@ export const Button: React.FC<ButtonProps> = ({
     <ButtonStyled
       {...buttonProps}
       data-pressed={isPressed}
+      data-round={isRound}
       data-size={size}
       data-variant={variant}
       ref={ref}

@@ -1,7 +1,7 @@
 import { ScrollText, Send, Square } from 'lucide-react'
 import type React from 'react'
 import type { ChangeEvent, KeyboardEvent } from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 
 import { openSystemApp } from '@local-ai/plugin-contracts/front'
 import { Button } from '@local-ai/ui-kit'
@@ -12,6 +12,8 @@ import type { MainAgentChatProps } from '../interfaces'
 import { MainAgentTurnView } from '../Turn'
 import { MainAgentAppChatAgentMenu } from './AgentMenu'
 import { MainAgentAppChatDebugRequests } from './DebugRequests'
+import { MainAgentAppChatScrollDown } from './ScrollDown'
+import { useChatAutoScroll } from './hooks/useChatAutoScroll'
 import {
   MainAgentAppChatActionsStyled,
   MainAgentAppChatAgentStyled,
@@ -24,6 +26,7 @@ import {
   MainAgentAppChatHistoryWarningStyled,
   MainAgentAppChatHistoryWarningTextStyled,
   MainAgentAppChatInputStyled,
+  MainAgentAppChatMessagesAreaStyled,
   MainAgentAppChatMessagesStyled,
   MainAgentAppChatNameStyled,
   MainAgentAppChatStateStyled,
@@ -50,16 +53,15 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
   } = useAgentChat(agent.id, sessionId, newDialogId)
 
   const [input, setInput] = useState('')
-  const messagesRef = useRef<HTMLDivElement>(null)
   const hasDialog = activeSessionId !== undefined
-
-  useEffect(() => {
-    const container = messagesRef.current
-
-    if (container !== null) {
-      container.scrollTop = container.scrollHeight
-    }
-  }, [turns])
+  const {
+    containerRef,
+    isAwayFromBottom,
+    handleScroll,
+    handleMouseEnter,
+    handleMouseLeave,
+    scrollToBottom,
+  } = useChatAutoScroll({ content: turns, resetKey: activeSessionId })
 
   /** Обновляет текст сообщения в поле ввода. */
   const handleInputChange = useCallback(
@@ -134,49 +136,57 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
           Запрос к модели
         </Button>
       </MainAgentAppChatDebugBarStyled>
-      <MainAgentAppChatMessagesStyled
-        aria-label="Переписка с агентом"
-        ref={messagesRef}
-        role="log"
-      >
-        {history.status === 'loading' && turns.length === 0 ? (
-          <MainAgentAppChatStateStyled role="status">
-            Загрузка истории диалога…
-          </MainAgentAppChatStateStyled>
+      <MainAgentAppChatMessagesAreaStyled>
+        <MainAgentAppChatMessagesStyled
+          aria-label="Переписка с агентом"
+          onMouseEnter={handleMouseEnter}
+          onMouseLeave={handleMouseLeave}
+          onScroll={handleScroll}
+          ref={containerRef}
+          role="log"
+        >
+          {history.status === 'loading' && turns.length === 0 ? (
+            <MainAgentAppChatStateStyled role="status">
+              Загрузка истории диалога…
+            </MainAgentAppChatStateStyled>
+          ) : null}
+          {history.status === 'error' ? (
+            <MainAgentAppChatHistoryErrorStyled role="alert">
+              <MainAgentAppChatHistoryErrorTextStyled>
+                {history.message}
+              </MainAgentAppChatHistoryErrorTextStyled>
+              <Button onPress={retryHistory} size="small">
+                Повторить
+              </Button>
+            </MainAgentAppChatHistoryErrorStyled>
+          ) : null}
+          {history.status === 'ready' &&
+          history.warning !== undefined &&
+          history.warning.length > 0 ? (
+            <MainAgentAppChatHistoryWarningStyled role="status">
+              <MainAgentAppChatHistoryWarningTextStyled>
+                {history.warning}
+              </MainAgentAppChatHistoryWarningTextStyled>
+              <Button onPress={retryHistory} size="small">
+                Повторить
+              </Button>
+            </MainAgentAppChatHistoryWarningStyled>
+          ) : null}
+          {isHistoryReady && turns.length === 0 ? (
+            <MainAgentAppChatEmptyStyled>
+              {hasDialog
+                ? 'В этом диалоге пока нет сообщений. Напишите сообщение — оно продолжит этот тред.'
+                : 'Напишите сообщение. Ответ появится здесь по мере выполнения, а следующий запрос продолжит тот же тред.'}
+            </MainAgentAppChatEmptyStyled>
+          ) : null}
+          {turns.map((turn) => (
+            <MainAgentTurnView key={turn.id} turn={turn} />
+          ))}
+        </MainAgentAppChatMessagesStyled>
+        {isAwayFromBottom ? (
+          <MainAgentAppChatScrollDown onPress={scrollToBottom} />
         ) : null}
-        {history.status === 'error' ? (
-          <MainAgentAppChatHistoryErrorStyled role="alert">
-            <MainAgentAppChatHistoryErrorTextStyled>
-              {history.message}
-            </MainAgentAppChatHistoryErrorTextStyled>
-            <Button onPress={retryHistory} size="small">
-              Повторить
-            </Button>
-          </MainAgentAppChatHistoryErrorStyled>
-        ) : null}
-        {history.status === 'ready' &&
-        history.warning !== undefined &&
-        history.warning.length > 0 ? (
-          <MainAgentAppChatHistoryWarningStyled role="status">
-            <MainAgentAppChatHistoryWarningTextStyled>
-              {history.warning}
-            </MainAgentAppChatHistoryWarningTextStyled>
-            <Button onPress={retryHistory} size="small">
-              Повторить
-            </Button>
-          </MainAgentAppChatHistoryWarningStyled>
-        ) : null}
-        {isHistoryReady && turns.length === 0 ? (
-          <MainAgentAppChatEmptyStyled>
-            {hasDialog
-              ? 'В этом диалоге пока нет сообщений. Напишите сообщение — оно продолжит этот тред.'
-              : 'Напишите сообщение. Ответ появится здесь по мере выполнения, а следующий запрос продолжит тот же тред.'}
-          </MainAgentAppChatEmptyStyled>
-        ) : null}
-        {turns.map((turn) => (
-          <MainAgentTurnView key={turn.id} turn={turn} />
-        ))}
-      </MainAgentAppChatMessagesStyled>
+      </MainAgentAppChatMessagesAreaStyled>
       <MainAgentAppChatComposerStyled>
         <MainAgentAppChatInputStyled
           aria-label="Сообщение агенту"

@@ -111,6 +111,15 @@ export const MainAgentAppChatDebugBarStyled = styled.div`
   background: var(--local-ai-color-surface);
 `
 
+/** Формирует область переписки с кнопкой прокрутки вниз поверх сообщений. */
+export const MainAgentAppChatMessagesAreaStyled = styled.div`
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+`
+
 /** Формирует прокручиваемую область переписки. */
 export const MainAgentAppChatMessagesStyled = styled.div`
   display: flex;

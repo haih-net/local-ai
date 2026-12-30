@@ -1,3 +1,5 @@
+import type { RefObject } from 'react'
+
 import type { AgentSummary } from '../api/contracts'
 import type { AgentContextView, AgentTokenUsageView } from '../usage'
 
@@ -94,9 +96,41 @@ export interface MainAgentChatProps {
   readonly newDialogId?: string
 }
 
+/** Зависимости автопрокрутки переписки: её содержимое и ключ переключаемого диалога. */
+export interface ChatAutoScrollOptions {
+  /** Значение, изменение которого прокручивает переписку вниз при включённой автопрокрутке. */
+  readonly content: unknown
+  /** Ключ диалога: его смена возвращает автопрокрутку и ставит переписку в самый низ. */
+  readonly resetKey: unknown
+}
+
+/** Состояние и действия автопрокрутки переписки диалога. */
+export interface ChatAutoScrollController {
+  /** Ссылка на прокручиваемую зону переписки. */
+  readonly containerRef: RefObject<HTMLDivElement | null>
+  /** Показывает, что переписка прокручена не до конца и уместна кнопка «вниз». */
+  readonly isAwayFromBottom: boolean
+  /** Показывает, что новые сообщения прокручивают переписку вниз. */
+  readonly isFollowing: boolean
+  /** Передаёт ручную прокрутку зоны переписки. */
+  readonly handleScroll: () => void
+  /** Отмечает наведение мыши на зону прокрутки переписки. */
+  readonly handleMouseEnter: () => void
+  /** Отмечает уход мыши из зоны прокрутки переписки. */
+  readonly handleMouseLeave: () => void
+  /** Плавно прокручивает переписку вниз за 0.3 с и возвращает автопрокрутку. */
+  readonly scrollToBottom: () => void
+}
+
 /** Свойства выпадающего меню с данными агента в шапке диалога. */
 export interface MainAgentAppChatAgentMenuProps {
   readonly agent: AgentSummary
+}
+
+/** Свойства круглой кнопки, прокручивающей переписку вниз. */
+export interface MainAgentAppChatScrollDownProps {
+  /** Запускает плавную прокрутку переписки вниз. */
+  readonly onPress: () => void
 }
 
 /** Свойства сценария создания агента. */

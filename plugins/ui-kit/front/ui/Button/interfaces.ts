@@ -11,6 +11,8 @@ export type ButtonSize = 'small' | 'medium' | 'large'
 export interface ButtonProps extends Omit<AriaButtonProps, 'children'> {
   children?: ReactNode
   icon?: ReactNode
+  /** Делает кнопку круглой икон-кнопкой без подписи; подпись задаётся через `aria-label`. */
+  isRound?: boolean
   size?: ButtonSize
   variant?: ButtonVariant
 }

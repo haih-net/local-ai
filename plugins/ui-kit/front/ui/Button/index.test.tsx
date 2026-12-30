@@ -15,6 +15,28 @@ describe('Button', () => {
     expect(onPress).toHaveBeenCalledOnce()
   })
 
+  it('отдаёт круглую икон-кнопку по доступному имени без подписи', async () => {
+    const onPress = vi.fn()
+    const user = userEvent.setup()
+
+    render(
+      <Button
+        aria-label="Прокрутить вниз"
+        icon={<span />}
+        isRound
+        onPress={onPress}
+      />,
+    )
+
+    const button = screen.getByRole('button', { name: 'Прокрутить вниз' })
+
+    expect(button).toHaveAttribute('data-round', 'true')
+
+    await user.click(button)
+
+    expect(onPress).toHaveBeenCalledOnce()
+  })
+
   it('не запускает обработчик в недоступном состоянии', async () => {
     const onPress = vi.fn()
     const user = userEvent.setup()

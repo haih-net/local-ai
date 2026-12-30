@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { Plus, Settings } from 'lucide-react'
+import { ArrowDown, Plus, Settings } from 'lucide-react'
 
 import { Button } from '.'
 
@@ -62,6 +62,31 @@ export const Sizes: StoryObj<typeof meta> = {
       <Button size="small">Маленькая</Button>
       <Button size="medium">Обычная</Button>
       <Button size="large">Большая</Button>
+    </div>
+  ),
+}
+
+/** Кейс круглой икон-кнопки без подписи: подпись доступности задаёт `aria-label`. */
+export const Round: StoryObj<typeof meta> = {
+  args: {
+    'aria-label': 'Прокрутить вниз',
+    icon: <ArrowDown />,
+    isRound: true,
+  },
+}
+
+/** Кейс сравнения круглых икон-кнопок всех размеров. */
+export const RoundSizes: StoryObj<typeof meta> = {
+  render: () => (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <Button
+        aria-label="Маленькая"
+        icon={<ArrowDown />}
+        isRound
+        size="small"
+      />
+      <Button aria-label="Обычная" icon={<ArrowDown />} isRound />
+      <Button aria-label="Большая" icon={<ArrowDown />} isRound size="large" />
     </div>
   ),
 }

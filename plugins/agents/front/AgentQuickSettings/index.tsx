@@ -1,5 +1,5 @@
 import type React from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { Button } from '@local-ai/ui-kit'
 
@@ -20,15 +20,22 @@ import {
   AgentQuickSettingsStatusStyled,
 } from './index.styles'
 
+const EMPTY_SETTINGS: AgentConfigDocument = {}
+
 /**
  * Загружает схему и наследуемые значения и показывает настройки агента
  * компактной формой «Контекст и инструменты» с возможностью раскрыть полную.
+ * Изменения не сохраняются автоматически: документ уходит в `onSubmit`
+ * только по кнопке «Сохранить», а `onChange` тихо сообщает изменения.
  */
 export const AgentQuickSettings: React.FC<AgentQuickSettingsProps> = ({
   configId,
   folder,
-  settings,
+  settings = EMPTY_SETTINGS,
   onChange,
+  onSubmit,
+  onCancel,
+  submitLabel,
   disabled = false,
   isModeSwitchable = false,
 }) => {
@@ -37,11 +44,6 @@ export const AgentQuickSettings: React.FC<AgentQuickSettingsProps> = ({
   const [loadError, setLoadError] = useState<string>()
   const [requestVersion, setRequestVersion] = useState(0)
   const [mode, setMode] = useState<AgentConfigFormMode>('compact')
-  const [value, setValue] = useState<AgentConfigEditorValue>(() => ({
-    mode: 'form',
-    config: settings ?? {},
-    configText: '',
-  }))
 
   /** Загружает схему настроек и значения, которые агент наследует. */
   useEffect(() => {
@@ -82,11 +84,6 @@ export const AgentQuickSettings: React.FC<AgentQuickSettingsProps> = ({
     }
   }, [configId, folder, requestVersion])
 
-  /** Синхронизирует значение формы с настройками, переданными родителем. */
-  useEffect(() => {
-    setValue({ mode: 'form', config: settings ?? {}, configText: '' })
-  }, [settings])
-
   /** Возвращает компактный вид при смене конфигурации. */
   useEffect(() => {
     setMode('compact')
@@ -97,16 +94,29 @@ export const AgentQuickSettings: React.FC<AgentQuickSettingsProps> = ({
     setRequestVersion((current) => current + 1)
   }, [])
 
-  /** Сохраняет изменённый документ формы в настройках агента. */
-  const handleValueChange = useCallback(
+  /** Тихо передаёт изменённый документ настроек наружу. */
+  const handleFormChange = useCallback(
     (next: AgentConfigEditorValue): void => {
-      setValue(next)
-      if (next.mode === 'raw') {
-        return
-      }
-      onChange(pruneConfigDocument(next.config))
+      onChange?.(pruneConfigDocument(next.config))
     },
     [onChange],
+  )
+
+  /** Передаёт проверенный документ настроек в обработчик сохранения. */
+  const handleFormSubmit = useCallback(
+    (next: AgentConfigEditorValue): void => {
+      onSubmit?.(pruneConfigDocument(next.config))
+    },
+    [onSubmit],
+  )
+
+  const initialValue = useMemo<AgentConfigEditorValue>(
+    () => ({
+      mode: 'form',
+      config: settings,
+      configText: '',
+    }),
+    [settings],
   )
 
   if (loadError !== undefined) {
@@ -134,10 +144,13 @@ export const AgentQuickSettings: React.FC<AgentQuickSettingsProps> = ({
       defaults={loadedDefaults}
       disabled={disabled}
       mode={mode}
-      onChange={handleValueChange}
+      onChange={onChange === undefined ? undefined : handleFormChange}
       onModeChange={isModeSwitchable ? setMode : undefined}
+      onSubmit={onSubmit === undefined ? undefined : handleFormSubmit}
+      onCancel={onCancel}
       schema={schema}
-      value={value}
+      submitLabel={submitLabel}
+      value={initialValue}
     />
   )
 }

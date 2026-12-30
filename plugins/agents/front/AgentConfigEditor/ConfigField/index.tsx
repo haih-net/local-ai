@@ -1,6 +1,7 @@
 import type React from 'react'
-import { useCallback, useId } from 'react'
 import type { ChangeEvent } from 'react'
+import { useCallback, useId } from 'react'
+import { useController } from 'react-hook-form'
 
 import { TriStateCheckbox } from '@local-ai/ui-kit'
 
@@ -8,13 +9,19 @@ import type {
   AgentConfigFieldSchema,
   AgentConfigValue,
 } from '../../api/contracts'
-import type { AgentConfigFieldProps } from './interfaces'
+import type {
+  AgentConfigFieldFormName,
+  AgentConfigFormFieldValue,
+  AgentConfigFormValues,
+} from '../../AgentConfigForm/interfaces'
+import { getConfigValue } from '../model'
 import { AgentConfigEditorConfigFieldModel } from './ModelField'
 import { AgentConfigEditorConfigFieldProvider } from './ProviderField'
-import { getConfigValue, setConfigValue } from '../model'
+import type { AgentConfigFieldProps } from './interfaces'
 import {
   AgentConfigEditorConfigFieldCheckboxRowStyled,
   AgentConfigEditorConfigFieldDescriptionStyled,
+  AgentConfigEditorConfigFieldErrorStyled,
   AgentConfigEditorConfigFieldInheritedStyled,
   AgentConfigEditorConfigFieldInputStyled,
   AgentConfigEditorConfigFieldLabelRowStyled,
@@ -25,22 +32,6 @@ import {
   AgentConfigEditorConfigFieldTextareaStyled,
   AgentConfigEditorConfigFieldWarningStyled,
 } from './index.styles'
-
-/** Преобразует значение поля в строку для ввода. */
-function valueToText(value: AgentConfigValue | undefined): string {
-  if (typeof value === 'string') {
-    return value
-  }
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value)
-  }
-  if (Array.isArray(value)) {
-    return value
-      .filter((item): item is string => typeof item === 'string')
-      .join('\n')
-  }
-  return ''
-}
 
 /** Форматирует унаследованное значение поля для подсказки. */
 function formatInheritedValue(
@@ -70,21 +61,10 @@ function formatInheritedValue(
   return undefined
 }
 
-/** Преобразует текст списка в массив непустых строк. */
-function parseListText(text: string): readonly string[] | undefined {
-  const items = text
-    .split('\n')
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0)
-
-  return items.length === 0 ? undefined : items
-}
-
 /** Отображает одно поле настроек согласно описанию его типа. */
 export const AgentConfigEditorConfigField: React.FC<AgentConfigFieldProps> = ({
+  name,
   field,
-  document,
-  onDocumentChange,
   disabled = false,
   defaults,
   defaultsLabel = 'По умолчанию',
@@ -92,53 +72,57 @@ export const AgentConfigEditorConfigField: React.FC<AgentConfigFieldProps> = ({
 }) => {
   const inputId = useId()
   const descriptionId = useId()
-  const value = getConfigValue(document, field.path)
-  const textValue = valueToText(value)
+  const { field: controllerField, fieldState } = useController<
+    AgentConfigFormValues,
+    AgentConfigFieldFormName
+  >({ name })
+
+  const value: AgentConfigFormFieldValue = controllerField.value
+  const errorMessage = fieldState.error?.message
   const inheritedValue =
     defaults === undefined
       ? field.default
       : (getConfigValue(defaults, field.path) ?? field.default)
 
   const inheritedText = formatInheritedValue(inheritedValue, field)
+  const textValue = typeof value === 'string' ? value : ''
 
-  /** Применяет новое значение поля, сохраняя остальной документ. */
+  /** Применяет изменённое значение поля к форме. */
   const applyValue = useCallback(
-    (nextValue: AgentConfigValue | undefined): void => {
-      onDocumentChange(setConfigValue(document, field.path, nextValue))
+    (nextValue: AgentConfigFormFieldValue): void => {
+      controllerField.onChange(nextValue)
     },
-    [document, field.path, onDocumentChange],
+    [controllerField],
   )
 
   /** Обрабатывает ввод текста, числа или списка строк. */
   const handleChange = useCallback(
     (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
-      const raw = event.target.value
-
-      if (field.type === 'number') {
-        if (raw.trim().length === 0) {
-          applyValue(undefined)
-          return
-        }
-        const parsed = Number(raw)
-        applyValue(Number.isFinite(parsed) ? parsed : undefined)
-        return
-      }
-
-      if (field.type === 'list') {
-        applyValue(parseListText(raw))
-        return
-      }
-
-      applyValue(raw.length === 0 ? undefined : raw)
+      applyValue(event.target.value)
     },
-    [applyValue, field.type],
+    [applyValue],
   )
 
   /** Обрабатывает выбор варианта из выпадающего списка. */
   const handleSelectChange = useCallback(
     (event: ChangeEvent<HTMLSelectElement>): void => {
-      const raw = event.target.value
-      applyValue(raw.length === 0 ? undefined : raw)
+      applyValue(event.target.value)
+    },
+    [applyValue],
+  )
+
+  /** Передаёт выбранного провайдера в форму. */
+  const handleProviderChange = useCallback(
+    (nextValue: string | undefined): void => {
+      applyValue(nextValue)
+    },
+    [applyValue],
+  )
+
+  /** Передаёт выбранную модель в форму. */
+  const handleModelChange = useCallback(
+    (nextValue: string | undefined): void => {
+      applyValue(nextValue)
     },
     [applyValue],
   )
@@ -180,10 +164,10 @@ export const AgentConfigEditorConfigField: React.FC<AgentConfigFieldProps> = ({
           defaultsLabel={defaultsLabel}
           descriptionId={descriptionId}
           disabled={disabled}
-          document={document}
           field={field}
           inputId={inputId}
-          onDocumentChange={onDocumentChange}
+          onChange={handleProviderChange}
+          value={typeof value === 'string' ? value : undefined}
         />
       ) : null}
       {field.type === 'model' ? (
@@ -192,15 +176,16 @@ export const AgentConfigEditorConfigField: React.FC<AgentConfigFieldProps> = ({
           defaultsLabel={defaultsLabel}
           descriptionId={descriptionId}
           disabled={disabled}
-          document={document}
           field={field}
           inputId={inputId}
-          onDocumentChange={onDocumentChange}
+          onChange={handleModelChange}
+          value={typeof value === 'string' ? value : undefined}
         />
       ) : null}
       {field.type === 'select' ? (
         <AgentConfigEditorConfigFieldSelectStyled
           aria-describedby={descriptionId}
+          aria-invalid={errorMessage !== undefined}
           disabled={disabled}
           id={inputId}
           onChange={handleSelectChange}
@@ -221,10 +206,13 @@ export const AgentConfigEditorConfigField: React.FC<AgentConfigFieldProps> = ({
       {field.type === 'textarea' || field.type === 'list' ? (
         <AgentConfigEditorConfigFieldTextareaStyled
           aria-describedby={descriptionId}
+          aria-invalid={errorMessage !== undefined}
           disabled={disabled}
           id={inputId}
+          onBlur={controllerField.onBlur}
           onChange={handleChange}
           placeholder={field.placeholder ?? ''}
+          ref={controllerField.ref}
           rows={field.type === 'list' ? 3 : 4}
           value={textValue}
         />
@@ -232,10 +220,13 @@ export const AgentConfigEditorConfigField: React.FC<AgentConfigFieldProps> = ({
       {field.type === 'text' || field.type === 'number' ? (
         <AgentConfigEditorConfigFieldInputStyled
           aria-describedby={descriptionId}
+          aria-invalid={errorMessage !== undefined}
           disabled={disabled}
           id={inputId}
+          onBlur={controllerField.onBlur}
           onChange={handleChange}
           placeholder={field.placeholder ?? ''}
+          ref={controllerField.ref}
           type={field.type === 'number' ? 'number' : 'text'}
           value={textValue}
         />
@@ -244,6 +235,11 @@ export const AgentConfigEditorConfigField: React.FC<AgentConfigFieldProps> = ({
         {field.description}
         {field.type === 'list' ? ' · по одному значению в строке' : ''}
       </AgentConfigEditorConfigFieldDescriptionStyled>
+      {errorMessage === undefined ? null : (
+        <AgentConfigEditorConfigFieldErrorStyled role="alert">
+          {errorMessage}
+        </AgentConfigEditorConfigFieldErrorStyled>
+      )}
       {field.warning === undefined ? null : (
         <AgentConfigEditorConfigFieldWarningStyled role="note">
           {field.warning}

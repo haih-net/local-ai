@@ -67,6 +67,8 @@ export interface AgentsAppAgentDetailsSettingsProps {
     agentId: string,
     settings: AgentConfigDocument,
   ) => void
+  /** Закрывает панель настроек и возвращает карточку к диалогам. */
+  readonly onCloseSettings: () => void
 }
 
 /** Свойства одной строки списка диалогов агента. */

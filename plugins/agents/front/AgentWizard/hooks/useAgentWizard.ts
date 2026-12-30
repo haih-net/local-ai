@@ -1,5 +1,5 @@
 import type { ChangeEvent } from 'react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { GLOBAL_CONFIG_FOLDER } from '../../configFolder'
 import { createAgent, updateAgent } from '../../api/agents'
@@ -56,11 +56,13 @@ export interface AgentWizardController {
   readonly editorValue?: AgentConfigEditorValue
   readonly configIssues: readonly string[]
   readonly setEditorValue: (value: AgentConfigEditorValue) => void
+  readonly createConfiguration: (value: AgentConfigEditorValue) => void
   readonly configFormMode: AgentConfigFormMode
   readonly onConfigFormModeChange: (mode: AgentConfigFormMode) => void
   readonly settingsSchema?: AgentConfigSchema
   readonly settingsEditorValue: AgentConfigEditorValue
   readonly setSettingsEditorValue: (value: AgentConfigEditorValue) => void
+  readonly saveAgent: (value: AgentConfigEditorValue) => void
   readonly settingsFormMode: AgentConfigFormMode
   readonly onSettingsFormModeChange: (mode: AgentConfigFormMode) => void
   readonly handleNameChange: (event: ChangeEvent<HTMLInputElement>) => void
@@ -130,11 +132,10 @@ export function useAgentWizard({
 
   const [isCreatingConfig, setIsCreatingConfig] = useState(false)
   const [configName, setConfigName] = useState('Основная конфигурация')
-  const [editorValue, setEditorValueState] = useState<AgentConfigEditorValue>()
-  const [settingsEditorValue, setSettingsEditorValueState] =
-    useState<AgentConfigEditorValue>(() =>
-      settingsEditorValueFromDocument(agent?.settings ?? {}),
-    )
+  const editorValueRef = useRef<AgentConfigEditorValue | undefined>(undefined)
+  const settingsEditorValueRef = useRef<AgentConfigEditorValue>(
+    settingsEditorValueFromDocument(agent?.settings ?? {}),
+  )
 
   const [configFormMode, setConfigFormMode] =
     useState<AgentConfigFormMode>('compact')
@@ -187,7 +188,7 @@ export function useAgentWizard({
               ? loadedGlobalDraft
               : loadedDefaultDraft
 
-          setEditorValueState(editorValueFromDraft(draft))
+          editorValueRef.current = editorValueFromDraft(draft)
           setConfigIssues(draft.issues)
           setSelectedConfigId(agent?.configId ?? loadedConfigs[0]?.id)
           const needsConfig = agent === undefined && loadedConfigs.length === 0
@@ -245,7 +246,7 @@ export function useAgentWizard({
     setConfigError(undefined)
     const draft = draftForScope('global')
     if (isCreatingConfig && draft !== undefined) {
-      setEditorValueState(editorValueFromDraft(draft))
+      editorValueRef.current = editorValueFromDraft(draft)
       setConfigIssues(draft.issues)
     }
   }, [draftForScope, isCreatingConfig])
@@ -256,7 +257,7 @@ export function useAgentWizard({
     setConfigError(undefined)
     const draft = draftForScope('local')
     if (isCreatingConfig && draft !== undefined) {
-      setEditorValueState(editorValueFromDraft(draft))
+      editorValueRef.current = editorValueFromDraft(draft)
       setConfigIssues(draft.issues)
     }
   }, [draftForScope, isCreatingConfig])
@@ -276,7 +277,7 @@ export function useAgentWizard({
     )
     const draft = draftForScope(configScope) ?? defaultDraft
     if (draft !== undefined) {
-      setEditorValueState(editorValueFromDraft(draft))
+      editorValueRef.current = editorValueFromDraft(draft)
       setConfigIssues(draft.issues)
     }
     setConfigError(undefined)
@@ -299,10 +300,19 @@ export function useAgentWizard({
     [],
   )
 
-  /** Запоминает изменения редактора новой конфигурации. */
+  const configErrorRef = useRef<string | undefined>(undefined)
+  const agentErrorRef = useRef<string | undefined>(undefined)
+
+  configErrorRef.current = configError
+  agentErrorRef.current = agentError
+
+  /** Тихо запоминает изменения редактора новой конфигурации. */
   const setEditorValue = useCallback((value: AgentConfigEditorValue): void => {
-    setEditorValueState(value)
-    setConfigError(undefined)
+    editorValueRef.current = value
+    if (configErrorRef.current !== undefined) {
+      configErrorRef.current = undefined
+      setConfigError(undefined)
+    }
   }, [])
 
   /** Переключает форму создаваемой конфигурации между компактным и полным видом. */
@@ -313,11 +323,14 @@ export function useAgentWizard({
     [],
   )
 
-  /** Запоминает изменения редактора индивидуальных настроек агента. */
+  /** Тихо запоминает изменения редактора индивидуальных настроек агента. */
   const setSettingsEditorValue = useCallback(
     (value: AgentConfigEditorValue): void => {
-      setSettingsEditorValueState(value)
-      setAgentError(undefined)
+      settingsEditorValueRef.current = value
+      if (agentErrorRef.current !== undefined) {
+        agentErrorRef.current = undefined
+        setAgentError(undefined)
+      }
     },
     [],
   )
@@ -331,112 +344,108 @@ export function useAgentWizard({
   )
 
   /** Создаёт новую конфигурацию и переводит мастера на подтверждение. */
-  const createConfiguration = useCallback((): void => {
-    const trimmedConfigName = configName.trim()
-    if (trimmedConfigName.length === 0) {
-      setConfigError('Укажите название конфигурации')
-      return
-    }
-    if (configFolderError !== undefined) {
-      setConfigError(configFolderError)
-      return
-    }
-    if (editorValue === undefined) {
-      setConfigError('Не удалось подготовить настройки конфигурации')
-      return
-    }
-    if (editorValue.mode === 'raw') {
-      const parsed = parseConfigText(editorValue.configText)
-      if (parsed.error !== undefined) {
-        setConfigError(parsed.error)
+  const createConfiguration = useCallback(
+    (value: AgentConfigEditorValue): void => {
+      editorValueRef.current = value
+      const trimmedConfigName = configName.trim()
+      if (trimmedConfigName.length === 0) {
+        setConfigError('Укажите название конфигурации')
         return
       }
-    }
+      if (configFolderError !== undefined) {
+        setConfigError(configFolderError)
+        return
+      }
+      if (value.mode === 'raw') {
+        const parsed = parseConfigText(value.configText)
+        if (parsed.error !== undefined) {
+          setConfigError(parsed.error)
+          return
+        }
+      }
 
-    setIsSavingConfig(true)
-    setConfigError(undefined)
-    void createAgentConfig({
-      name: trimmedConfigName,
-      folder: configScope === 'global' ? GLOBAL_CONFIG_FOLDER : null,
-      ...(editorValue.mode === 'raw'
-        ? { configText: editorValue.configText }
-        : { config: editorValue.config }),
-    })
-      .then((configuration) => {
-        setConfigs((current) => [...current, configuration])
-        setSelectedConfigId(configuration.id)
-        setIsCreatingConfig(false)
-        setStep('confirm')
+      setIsSavingConfig(true)
+      setConfigError(undefined)
+      void createAgentConfig({
+        name: trimmedConfigName,
+        folder: configScope === 'global' ? GLOBAL_CONFIG_FOLDER : null,
+        ...(value.mode === 'raw'
+          ? { configText: value.configText }
+          : { config: value.config }),
       })
-      .catch((reason: unknown) => {
-        setConfigError(
-          reason instanceof Error
-            ? reason.message
-            : 'Не удалось создать конфигурацию',
-        )
-      })
-      .finally(() => setIsSavingConfig(false))
-  }, [configFolderError, configName, configScope, editorValue])
+        .then((configuration) => {
+          setConfigs((current) => [...current, configuration])
+          setSelectedConfigId(configuration.id)
+          setIsCreatingConfig(false)
+          setStep('confirm')
+        })
+        .catch((reason: unknown) => {
+          setConfigError(
+            reason instanceof Error
+              ? reason.message
+              : 'Не удалось создать конфигурацию',
+          )
+        })
+        .finally(() => setIsSavingConfig(false))
+    },
+    [configFolderError, configName, configScope],
+  )
 
   /** Сохраняет агента с выбранной конфигурацией. */
-  const saveAgent = useCallback((): void => {
-    if (nameError !== undefined) {
-      setShowValidation(true)
-      return
-    }
-    if (selectedConfigId === undefined) {
-      setAgentError('Выберите конфигурацию агента')
-      return
-    }
-
-    let settings: AgentConfigDocument
-    if (settingsEditorValue.mode === 'raw') {
-      const parsed = parseConfigText(settingsEditorValue.configText)
-      if (parsed.config === undefined) {
-        setAgentError(
-          parsed.error ?? 'Не удалось разобрать индивидуальные настройки',
-        )
+  const saveAgent = useCallback(
+    (value: AgentConfigEditorValue): void => {
+      settingsEditorValueRef.current = value
+      if (nameError !== undefined) {
+        setShowValidation(true)
         return
       }
-      settings = parsed.config
-    } else {
-      settings = settingsEditorValue.config
-    }
+      if (selectedConfigId === undefined) {
+        setAgentError('Выберите конфигурацию агента')
+        return
+      }
 
-    setIsSavingAgent(true)
-    setAgentError(undefined)
-    const operation =
-      mode === 'edit' && agent !== undefined
-        ? updateAgent(agent.id, {
-            name: trimmedName,
-            configId: selectedConfigId,
-            settings,
-          })
-        : createAgent({
-            name: trimmedName,
-            configId: selectedConfigId,
-            settings,
-          })
+      let settings: AgentConfigDocument
+      if (value.mode === 'raw') {
+        const parsed = parseConfigText(value.configText)
+        if (parsed.config === undefined) {
+          setAgentError(
+            parsed.error ?? 'Не удалось разобрать индивидуальные настройки',
+          )
+          return
+        }
+        settings = parsed.config
+      } else {
+        settings = value.config
+      }
 
-    void operation
-      .then((saved) => onSaved(saved))
-      .catch((reason: unknown) => {
-        setAgentError(
-          reason instanceof Error
-            ? reason.message
-            : 'Не удалось сохранить агента',
-        )
-      })
-      .finally(() => setIsSavingAgent(false))
-  }, [
-    agent,
-    mode,
-    nameError,
-    onSaved,
-    selectedConfigId,
-    settingsEditorValue,
-    trimmedName,
-  ])
+      setIsSavingAgent(true)
+      setAgentError(undefined)
+      const operation =
+        mode === 'edit' && agent !== undefined
+          ? updateAgent(agent.id, {
+              name: trimmedName,
+              configId: selectedConfigId,
+              settings,
+            })
+          : createAgent({
+              name: trimmedName,
+              configId: selectedConfigId,
+              settings,
+            })
+
+      void operation
+        .then((saved) => onSaved(saved))
+        .catch((reason: unknown) => {
+          setAgentError(
+            reason instanceof Error
+              ? reason.message
+              : 'Не удалось сохранить агента',
+          )
+        })
+        .finally(() => setIsSavingAgent(false))
+    },
+    [agent, mode, nameError, onSaved, selectedConfigId, trimmedName],
+  )
 
   /** Переходит к следующему шагу или создаёт конфигурацию/агента. */
   const handleNext = useCallback((): void => {
@@ -451,7 +460,10 @@ export function useAgentWizard({
     }
     if (step === 'config') {
       if (isCreatingConfig) {
-        createConfiguration()
+        const current = editorValueRef.current
+        if (current !== undefined) {
+          createConfiguration(current)
+        }
         return
       }
       if (selectedConfigId === undefined) {
@@ -462,7 +474,7 @@ export function useAgentWizard({
       setStep('confirm')
       return
     }
-    saveAgent()
+    saveAgent(settingsEditorValueRef.current)
   }, [
     createConfiguration,
     isCreatingConfig,
@@ -499,13 +511,17 @@ export function useAgentWizard({
     ...(agentError === undefined ? {} : { agentError }),
     isSavingConfig,
     isSavingAgent,
-    ...(editorValue === undefined ? {} : { editorValue }),
+    ...(editorValueRef.current === undefined
+      ? {}
+      : { editorValue: editorValueRef.current }),
     configIssues,
     setEditorValue,
+    createConfiguration,
     configFormMode,
     onConfigFormModeChange,
-    settingsEditorValue,
+    settingsEditorValue: settingsEditorValueRef.current,
     setSettingsEditorValue,
+    saveAgent,
     settingsFormMode,
     onSettingsFormModeChange,
     handleNameChange,

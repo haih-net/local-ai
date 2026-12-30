@@ -1,12 +1,22 @@
 import type React from 'react'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { FormProvider, useWatch } from 'react-hook-form'
 
-import type { AgentConfigDocument } from '../api/contracts'
+import { Button } from '@local-ai/ui-kit'
+
 import { AgentConfigEditor } from '../AgentConfigEditor'
 import { AgentConfigEditorConfigField } from '../AgentConfigEditor/ConfigField'
+import { AgentConfigFormContext } from './context'
+import { useAgentConfigForm } from './hooks/useAgentConfigForm'
 import type { AgentConfigFormProps } from './interfaces'
-import { mergeConfigDocuments, quickFieldsOf, schemaDefaultsOf } from './model'
 import {
+  fieldFormName,
+  mergeConfigDocuments,
+  quickFieldsOf,
+  schemaDefaultsOf,
+} from './model'
+import {
+  AgentConfigFormActionsStyled,
   AgentConfigFormCompactStyled,
   AgentConfigFormDescriptionStyled,
   AgentConfigFormFieldsStyled,
@@ -17,12 +27,19 @@ import {
 
 /**
  * Показывает настройки агента одной формой в двух режимах: компактном
- * (только главные настройки) и полном (все поля и коллекции).
+ * (только главные настройки) и полном (все поля и коллекции). Значения живут
+ * в react-hook-form, проверяются yup-схемой по схеме настроек, а каждое поле
+ * подписано только на своё значение.
  */
 export const AgentConfigForm: React.FC<AgentConfigFormProps> = ({
   schema,
   value,
   onChange,
+  onSubmit,
+  onCancel,
+  submitLabel = 'Сохранить',
+  showSubmitAction = true,
+  formId,
   defaults,
   defaultsLabel = 'По умолчанию',
   disabled = false,
@@ -31,94 +48,143 @@ export const AgentConfigForm: React.FC<AgentConfigFormProps> = ({
   mode,
   onModeChange,
 }) => {
+  const { form, submit, readValue, replaceValue, readBaseDocument, resetForm } =
+    useAgentConfigForm({
+      schema,
+      value,
+      onChange,
+    })
+
+  const editorMode = useWatch({ control: form.control, name: 'mode' })
+  const onSubmitRef = useRef(onSubmit)
+
+  onSubmitRef.current = onSubmit
+
+  const formContextValue = useMemo(
+    () => ({ readValue, replaceValue, readBaseDocument }),
+    [readBaseDocument, readValue, replaceValue],
+  )
+
   const quickFields = useMemo(() => quickFieldsOf(schema), [schema])
   const quickDefaults = useMemo(
     () => mergeConfigDocuments(schemaDefaultsOf(quickFields), defaults ?? {}),
     [defaults, quickFields],
   )
 
-  /** Передаёт изменённый документ формы в значение редактора. */
-  const handleDocumentChange = useCallback(
-    (config: AgentConfigDocument): void => {
-      onChange({ ...value, mode: 'form', config })
-    },
-    [onChange, value],
+  const handleSubmit = useMemo(
+    () =>
+      submit((nextValue) => {
+        onSubmitRef.current?.(nextValue)
+      }),
+    [submit],
   )
 
   /** Переключает форму между компактным и полным режимом. */
-  const handleToggleMode = useCallback((): void => {
-    onModeChange?.(mode === 'compact' ? 'full' : 'compact')
-  }, [mode, onModeChange])
+  const handleToggleMode = useMemo(
+    () => (): void => {
+      onModeChange?.(mode === 'compact' ? 'full' : 'compact')
+    },
+    [mode, onModeChange],
+  )
 
-  if (value.mode === 'raw') {
-    return (
-      <AgentConfigFormStyled>
-        <AgentConfigEditor
-          allowProviderCreate={allowProviderCreate}
-          defaults={defaults}
-          defaultsLabel={defaultsLabel}
-          disabled={disabled}
-          isFullForm
-          issues={issues}
-          onChange={onChange}
-          schema={schema}
-          value={value}
-        />
-      </AgentConfigFormStyled>
-    )
-  }
+  const [pendingCancelReset, setPendingCancelReset] = useState(false)
+  const onCancelRef = useRef(onCancel)
+  const resetFormRef = useRef(resetForm)
+
+  onCancelRef.current = onCancel
+  resetFormRef.current = resetForm
+
+  /** Закрывает форму и сбрасывает её, только если она осталась смонтированной. */
+  const handleCancel = useCallback((): void => {
+    onCancelRef.current?.()
+    setPendingCancelReset(true)
+  }, [])
+
+  /** Сбрасывает форму после отмены, если родитель не размонтировал её. */
+  useEffect(() => {
+    if (!pendingCancelReset) {
+      return
+    }
+    setPendingCancelReset(false)
+    resetFormRef.current()
+  }, [pendingCancelReset])
+
+  const isCompact = mode === 'compact' && editorMode !== 'raw'
 
   return (
-    <AgentConfigFormStyled>
-      {mode === 'compact' ? (
-        <AgentConfigFormCompactStyled>
-          <AgentConfigFormTitleStyled>
-            Контекст и инструменты
-          </AgentConfigFormTitleStyled>
-          <AgentConfigFormDescriptionStyled>
-            Главные настройки, которые влияют на объём запроса к модели.
-            Невыбранное значение берётся по умолчанию; остальные параметры — в
-            полной форме.
-          </AgentConfigFormDescriptionStyled>
-          <AgentConfigFormFieldsStyled>
-            {quickFields.map((field) => (
-              <AgentConfigEditorConfigField
-                allowProviderCreate={allowProviderCreate}
-                defaults={quickDefaults}
-                defaultsLabel={defaultsLabel}
-                disabled={disabled}
-                document={value.config}
-                field={field}
-                key={field.path.join('.')}
-                onDocumentChange={handleDocumentChange}
-              />
-            ))}
-          </AgentConfigFormFieldsStyled>
-        </AgentConfigFormCompactStyled>
-      ) : (
-        <AgentConfigEditor
-          allowProviderCreate={allowProviderCreate}
-          defaults={defaults}
-          defaultsLabel={defaultsLabel}
-          disabled={disabled}
-          isFullForm
-          issues={issues}
-          onChange={onChange}
-          schema={schema}
-          value={value}
-        />
-      )}
-      {onModeChange === undefined ? null : (
-        <AgentConfigFormModeButtonStyled
-          disabled={disabled}
-          onClick={handleToggleMode}
-          type="button"
+    <FormProvider {...form}>
+      <AgentConfigFormContext.Provider value={formContextValue}>
+        <AgentConfigFormStyled
+          aria-busy={disabled}
+          id={formId}
+          noValidate
+          onSubmit={handleSubmit}
         >
-          {mode === 'compact'
-            ? 'Показать все настройки'
-            : 'Свернуть до главного'}
-        </AgentConfigFormModeButtonStyled>
-      )}
-    </AgentConfigFormStyled>
+          {isCompact ? (
+            <AgentConfigFormCompactStyled>
+              <AgentConfigFormTitleStyled>
+                Контекст и инструменты
+              </AgentConfigFormTitleStyled>
+              <AgentConfigFormDescriptionStyled>
+                Главные настройки, которые влияют на объём запроса к модели.
+                Невыбранное значение берётся по умолчанию; остальные параметры —
+                в полной форме.
+              </AgentConfigFormDescriptionStyled>
+              <AgentConfigFormFieldsStyled>
+                {quickFields.map((field) => (
+                  <AgentConfigEditorConfigField
+                    allowProviderCreate={allowProviderCreate}
+                    defaults={quickDefaults}
+                    defaultsLabel={defaultsLabel}
+                    disabled={disabled}
+                    field={field}
+                    key={field.path.join('.')}
+                    name={fieldFormName(field.path)}
+                  />
+                ))}
+              </AgentConfigFormFieldsStyled>
+            </AgentConfigFormCompactStyled>
+          ) : (
+            <AgentConfigEditor
+              allowProviderCreate={allowProviderCreate}
+              defaults={defaults}
+              defaultsLabel={defaultsLabel}
+              disabled={disabled}
+              isFullForm
+              issues={issues}
+              schema={schema}
+            />
+          )}
+          {onModeChange === undefined ? null : (
+            <AgentConfigFormModeButtonStyled
+              disabled={disabled}
+              onClick={handleToggleMode}
+              type="button"
+            >
+              {mode === 'compact'
+                ? 'Показать все настройки'
+                : 'Свернуть до главного'}
+            </AgentConfigFormModeButtonStyled>
+          )}
+          {onSubmit === undefined || !showSubmitAction ? null : (
+            <AgentConfigFormActionsStyled>
+              {onCancel === undefined ? null : (
+                <Button
+                  isDisabled={disabled}
+                  onPress={handleCancel}
+                  type="button"
+                  variant="default"
+                >
+                  Отмена
+                </Button>
+              )}
+              <Button isDisabled={disabled} type="submit" variant="primary">
+                {submitLabel}
+              </Button>
+            </AgentConfigFormActionsStyled>
+          )}
+        </AgentConfigFormStyled>
+      </AgentConfigFormContext.Provider>
+    </FormProvider>
   )
 }

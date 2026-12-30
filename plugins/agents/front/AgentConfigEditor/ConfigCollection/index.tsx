@@ -1,15 +1,21 @@
 import type React from 'react'
 import type { ChangeEvent } from 'react'
-import { useCallback, useId, useMemo, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
+import { useFieldArray, useFormContext } from 'react-hook-form'
 
 import { Button } from '@local-ai/ui-kit'
 
+import type { AgentConfigValue } from '../../api/contracts'
 import type {
-  AgentConfigCollectionSchema,
-  AgentConfigDocument,
-  AgentConfigValue,
-} from '../../api/contracts'
-import { getConfigValue, isConfigTable, setConfigValue } from '../model'
+  AgentConfigFormCollectionEntry,
+  AgentConfigFormFieldValue,
+  AgentConfigFormValues,
+} from '../../AgentConfigForm/interfaces'
+import {
+  collectionFormName,
+  configFieldKey,
+  emptyCollectionEntryValues,
+} from '../../AgentConfigForm/model'
 import { AgentConfigEditorConfigCollectionEntry } from './Entry'
 import type { AgentConfigCollectionProps } from './interfaces'
 import {
@@ -17,23 +23,15 @@ import {
   AgentConfigEditorConfigCollectionDescriptionStyled,
   AgentConfigEditorConfigCollectionEmptyStyled,
   AgentConfigEditorConfigCollectionEntriesStyled,
+  AgentConfigEditorConfigCollectionPathStyled,
   AgentConfigEditorConfigCollectionPresetFieldStyled,
   AgentConfigEditorConfigCollectionPresetLabelStyled,
   AgentConfigEditorConfigCollectionPresetRowStyled,
-  AgentConfigEditorConfigCollectionPathStyled,
   AgentConfigEditorConfigCollectionPresetSelectStyled,
   AgentConfigEditorConfigCollectionStyled,
   AgentConfigEditorConfigCollectionTitleRowStyled,
   AgentConfigEditorConfigCollectionTitleStyled,
 } from './index.styles'
-
-interface CollectionEntryView {
-  readonly id: string
-  readonly entryKey: string
-  readonly mapKey?: string
-  readonly position: number
-  readonly entry: AgentConfigDocument
-}
 
 /** Подбирает свободный идентификатор таблицы коллекции. */
 function nextUniqueKey(base: string, usedKeys: readonly string[]): string {
@@ -47,153 +45,62 @@ function nextUniqueKey(base: string, usedKeys: readonly string[]): string {
   return `${base}-${String(suffix)}`
 }
 
-/** Собирает записи коллекции из документа конфигурации. */
-function collectEntries(
-  collection: AgentConfigCollectionSchema,
-  raw: AgentConfigValue | undefined,
-): readonly CollectionEntryView[] {
-  const empty: AgentConfigDocument = {}
-
-  if (collection.kind === 'map') {
-    if (!isConfigTable(raw)) {
-      return []
-    }
-    return Object.entries(raw).map(([key, value], position) => ({
-      id: `map:${key}`,
-      entryKey: key,
-      mapKey: key,
-      position,
-      entry: isConfigTable(value) ? value : empty,
-    }))
+/** Преобразует значение пресета в значение поля формы. */
+function presetFieldValue(value: AgentConfigValue): AgentConfigFormFieldValue {
+  if (typeof value === 'boolean') {
+    return value
   }
-
-  if (!Array.isArray(raw)) {
-    return []
+  if (typeof value === 'string' || typeof value === 'number') {
+    return String(value)
   }
-  return raw.map((value, position) => ({
-    id: `array:${String(position)}`,
-    entryKey: `array:${String(position)}`,
-    position,
-    entry: isConfigTable(value) ? value : empty,
-  }))
+  return undefined
 }
 
 /** Отображает коллекцию записей настроек: словарь таблиц или массив таблиц. */
 export const AgentConfigEditorConfigCollection: React.FC<
   AgentConfigCollectionProps
-> = ({ collection, document, onDocumentChange, disabled = false }) => {
+> = ({ collection, disabled = false }) => {
   const presetSelectId = useId()
-  const [selectedPresetId, setSelectedPresetId] = useState('')
-  const raw = getConfigValue(document, collection.path)
-  const entries = useMemo(
-    () => collectEntries(collection, raw),
-    [collection, raw],
-  )
+  const form = useFormContext<AgentConfigFormValues>()
+  const formName = collectionFormName(collection.id)
+  const { fields, append, remove } = useFieldArray<
+    AgentConfigFormValues,
+    typeof formName
+  >({ control: form.control, name: formName })
 
-  const usedKeys = useMemo(
-    () => entries.map((view) => view.entryKey),
-    [entries],
-  )
+  const [selectedPresetId, setSelectedPresetId] = useState('')
 
   const presets = collection.presets ?? []
   const selectedPreset = presets.find(
     (preset) => preset.id === selectedPresetId,
   )
 
-  /** Записывает коллекцию в документ или удаляет её, если записей не осталось. */
-  const applyCollection = useCallback(
-    (value: AgentConfigValue | undefined): void => {
-      onDocumentChange(setConfigValue(document, collection.path, value))
+  /** Удаляет запись коллекции по её позиции. */
+  const handleRemove = useCallback(
+    (index: number): void => {
+      remove(index)
     },
-    [collection.path, document, onDocumentChange],
-  )
-
-  /** Изменяет одну запись коллекции по её ключу. */
-  const handleEntryChange = useCallback(
-    (entryKey: string, nextEntry: AgentConfigDocument): void => {
-      if (collection.kind === 'map') {
-        const table: Record<string, AgentConfigValue> = isConfigTable(raw)
-          ? raw
-          : {}
-
-        applyCollection({ ...table, [entryKey]: nextEntry })
-        return
-      }
-      const target = entries.find((view) => view.entryKey === entryKey)
-      if (target === undefined) {
-        return
-      }
-      const nextItems = entries.map((view) =>
-        view.position === target.position ? nextEntry : view.entry,
-      )
-
-      applyCollection(nextItems)
-    },
-    [applyCollection, collection.kind, entries, raw],
-  )
-
-  /** Удаляет запись коллекции. */
-  const handleEntryRemove = useCallback(
-    (entryKey: string): void => {
-      if (collection.kind === 'map') {
-        const table: Record<string, AgentConfigValue> = isConfigTable(raw)
-          ? raw
-          : {}
-
-        const remaining = Object.entries(table).filter(
-          ([key]) => key !== entryKey,
-        )
-
-        applyCollection(
-          remaining.length === 0 ? undefined : Object.fromEntries(remaining),
-        )
-        return
-      }
-      const target = entries.find((view) => view.entryKey === entryKey)
-      if (target === undefined) {
-        return
-      }
-      const remaining = entries
-        .filter((view) => view.position !== target.position)
-        .map((view) => view.entry)
-
-      applyCollection(remaining.length === 0 ? undefined : remaining)
-    },
-    [applyCollection, collection.kind, entries, raw],
-  )
-
-  /** Переименовывает таблицу словаря, сохраняя порядок записей. */
-  const handleEntryRename = useCallback(
-    (oldKey: string, newKey: string): void => {
-      if (collection.kind !== 'map' || !isConfigTable(raw)) {
-        return
-      }
-      const rebuilt = Object.entries(raw).map(([key, value]) =>
-        key === oldKey ? ([newKey, value] as const) : ([key, value] as const),
-      )
-
-      applyCollection(Object.fromEntries(rebuilt))
-    },
-    [applyCollection, collection.kind, raw],
+    [remove],
   )
 
   /** Добавляет пустую запись в коллекцию. */
   const handleAddEntry = useCallback((): void => {
+    const values = emptyCollectionEntryValues(collection)
     if (collection.kind === 'map') {
-      const table: Record<string, AgentConfigValue> = isConfigTable(raw)
-        ? raw
-        : {}
+      const entries = form.getValues(formName) ?? []
+      const base =
+        collection.id === 'model_providers' ? 'provider' : collection.id
 
       const key = nextUniqueKey(
-        collection.id === 'model_providers' ? 'provider' : collection.id,
-        Object.keys(table),
+        base,
+        entries.map((entry) => entry.key),
       )
 
-      applyCollection({ ...table, [key]: {} })
+      append({ key, values })
       return
     }
-    applyCollection([...entries.map((view) => view.entry), {}])
-  }, [applyCollection, collection.id, collection.kind, entries, raw])
+    append({ key: '', values })
+  }, [append, collection, form, formName])
 
   /** Запоминает выбранный пресет коллекции. */
   const handlePresetChange = useCallback(
@@ -208,18 +115,27 @@ export const AgentConfigEditorConfigCollection: React.FC<
     if (selectedPreset === undefined || collection.kind !== 'map') {
       return
     }
-    const table: Record<string, AgentConfigValue> = isConfigTable(raw)
-      ? raw
-      : {}
+    const entries = form.getValues(formName) ?? []
+    const key = nextUniqueKey(
+      selectedPreset.id,
+      entries.map((entry) => entry.key),
+    )
 
-    const key = nextUniqueKey(selectedPreset.id, Object.keys(table))
-    const values: Record<string, AgentConfigValue> = {}
+    const presetValues: Record<string, AgentConfigFormFieldValue> = {}
     for (const [name, value] of Object.entries(selectedPreset.values)) {
-      values[name] = value
+      presetValues[configFieldKey([name])] = presetFieldValue(value)
     }
-    applyCollection({ ...table, [key]: values })
+    const values: AgentConfigFormCollectionEntry['values'] = {
+      ...emptyCollectionEntryValues(collection),
+      ...presetValues,
+    }
+
+    append({ key, values })
     setSelectedPresetId('')
-  }, [applyCollection, collection.kind, raw, selectedPreset])
+  }, [append, collection, form, formName, selectedPreset])
+
+  /** Показывает описание выбранного пресета. */
+  const selectedPresetDescription = selectedPreset?.description
 
   return (
     <AgentConfigEditorConfigCollectionStyled>
@@ -234,24 +150,19 @@ export const AgentConfigEditorConfigCollection: React.FC<
       <AgentConfigEditorConfigCollectionDescriptionStyled>
         {collection.description}
       </AgentConfigEditorConfigCollectionDescriptionStyled>
-      {entries.length === 0 ? (
+      {fields.length === 0 ? (
         <AgentConfigEditorConfigCollectionEmptyStyled>
           Записей пока нет.
         </AgentConfigEditorConfigCollectionEmptyStyled>
       ) : (
         <AgentConfigEditorConfigCollectionEntriesStyled>
-          {entries.map((view) => (
+          {fields.map((field, index) => (
             <AgentConfigEditorConfigCollectionEntry
               collection={collection}
               disabled={disabled}
-              entry={view.entry}
-              entryKey={view.entryKey}
-              key={view.id}
-              mapKey={view.mapKey}
-              onEntryChange={handleEntryChange}
-              onEntryRemove={handleEntryRemove}
-              onEntryRename={handleEntryRename}
-              usedKeys={usedKeys}
+              index={index}
+              key={field.id}
+              onRemove={handleRemove}
             />
           ))}
         </AgentConfigEditorConfigCollectionEntriesStyled>
@@ -297,9 +208,9 @@ export const AgentConfigEditorConfigCollection: React.FC<
           Добавить запись
         </Button>
       </AgentConfigEditorConfigCollectionActionsStyled>
-      {selectedPreset === undefined ? null : (
+      {selectedPresetDescription === undefined ? null : (
         <AgentConfigEditorConfigCollectionDescriptionStyled>
-          {selectedPreset.description}
+          {selectedPresetDescription}
         </AgentConfigEditorConfigCollectionDescriptionStyled>
       )}
     </AgentConfigEditorConfigCollectionStyled>

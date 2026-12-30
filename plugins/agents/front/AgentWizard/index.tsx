@@ -32,6 +32,9 @@ import {
 /** Пустой базовый документ: быстрая форма берёт значения только из схемы. */
 const EMPTY_CONFIG_DOCUMENT: AgentConfigDocument = {}
 
+const CONFIG_FORM_ID = 'agent-wizard-config-form'
+const SETTINGS_FORM_ID = 'agent-wizard-settings-form'
+
 const STEP_LABELS: readonly {
   readonly id: AgentWizardStep
   readonly title: string
@@ -103,6 +106,21 @@ export const AgentWizard: React.FC<AgentWizardProps> = ({
       : wizard.step === 'config' && wizard.isCreatingConfig
         ? 'Создать конфигурацию и продолжить'
         : 'Далее'
+
+  const submitFormId =
+    wizard.step === 'config' &&
+    wizard.isCreatingConfig &&
+    wizard.editorValue !== undefined
+      ? CONFIG_FORM_ID
+      : wizard.step === 'confirm' && wizard.settingsSchema !== undefined
+        ? SETTINGS_FORM_ID
+        : undefined
+
+  const isFormSubmitting =
+    (wizard.step === 'config' &&
+      wizard.isCreatingConfig &&
+      wizard.isSavingConfig) ||
+    (wizard.step === 'confirm' && wizard.isSavingAgent)
 
   return (
     <AgentWizardStyled>
@@ -199,11 +217,14 @@ export const AgentWizard: React.FC<AgentWizardProps> = ({
                 <AgentConfigForm
                   defaults={EMPTY_CONFIG_DOCUMENT}
                   disabled={wizard.isSavingConfig}
+                  formId={CONFIG_FORM_ID}
                   issues={wizard.configIssues}
                   mode={wizard.configFormMode}
                   onChange={wizard.setEditorValue}
                   onModeChange={wizard.onConfigFormModeChange}
+                  onSubmit={wizard.createConfiguration}
                   schema={wizard.schema}
+                  showSubmitAction={false}
                   value={wizard.editorValue}
                 />
               ) : null}
@@ -304,10 +325,13 @@ export const AgentWizard: React.FC<AgentWizardProps> = ({
                 defaults={wizard.selectedConfig?.config}
                 defaultsLabel="Наследуется"
                 disabled={wizard.isSavingAgent}
+                formId={SETTINGS_FORM_ID}
                 mode={wizard.settingsFormMode}
                 onChange={wizard.setSettingsEditorValue}
                 onModeChange={wizard.onSettingsFormModeChange}
+                onSubmit={wizard.saveAgent}
                 schema={wizard.settingsSchema}
+                showSubmitAction={false}
                 value={wizard.settingsEditorValue}
               />
             </AgentWizardFieldStyled>
@@ -340,13 +364,24 @@ export const AgentWizard: React.FC<AgentWizardProps> = ({
             </Button>
           )}
         </div>
-        <Button
-          isDisabled={wizard.isSavingConfig || wizard.isSavingAgent}
-          onPress={wizard.handleNext}
-          variant="primary"
-        >
-          {primaryLabel}
-        </Button>
+        {submitFormId === undefined ? (
+          <Button
+            isDisabled={wizard.isSavingConfig || wizard.isSavingAgent}
+            onPress={wizard.handleNext}
+            variant="primary"
+          >
+            {primaryLabel}
+          </Button>
+        ) : (
+          <Button
+            form={submitFormId}
+            isDisabled={isFormSubmitting || wizard.isSavingAgent}
+            type="submit"
+            variant="primary"
+          >
+            {primaryLabel}
+          </Button>
+        )}
       </AgentWizardActionsStyled>
     </AgentWizardStyled>
   )

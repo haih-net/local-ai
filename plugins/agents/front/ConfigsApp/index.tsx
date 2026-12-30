@@ -10,9 +10,7 @@ import {
 } from '@local-ai/plugin-contracts/front'
 import { Button } from '@local-ai/ui-kit'
 
-import { AgentConfigEditor } from '../AgentConfigEditor'
 import type { AgentConfigEditorValue } from '../AgentConfigEditor/interfaces'
-import { parseConfigText } from '../AgentConfigEditor/model'
 import {
   createAgentConfig,
   deleteAgentConfig,
@@ -24,6 +22,7 @@ import {
 import type { AgentConfigSchema, AgentConfiguration } from '../api/contracts'
 import { describeConfigFolder, GLOBAL_CONFIG_FOLDER } from '../configFolder'
 import { describeConfigSummary } from '../configSummary'
+import { ConfigsAppEditor } from './Editor'
 import { ConfigsAppListItem } from './ListItem'
 import type { ConfigsAppMode } from './interfaces'
 import {
@@ -241,83 +240,67 @@ export const ConfigsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
     [],
   )
 
-  /** Применяет изменения формы редактора. */
-  const handleEditorChange = useCallback(
+  /** Сохраняет новую или существующую конфигурацию после проверки формы. */
+  const handleSave = useCallback(
     (value: AgentConfigEditorValue): void => {
-      setEditorValue(value)
-      setSaveError(undefined)
-    },
-    [],
-  )
-
-  /** Сохраняет новую или существующую конфигурацию. */
-  const handleSave = useCallback((): void => {
-    const trimmedName = name.trim()
-    if (trimmedName.length === 0) {
-      setSaveError('Укажите название конфигурации')
-      return
-    }
-    if (editorValue === undefined) {
-      return
-    }
-    if (
-      mode === 'create' &&
-      configScope === 'global' &&
-      (configs ?? []).some(
-        (configuration) => configuration.folder === GLOBAL_CONFIG_FOLDER,
-      )
-    ) {
-      setSaveError('Глобальная конфигурация .codex уже существует')
-      return
-    }
-    if (editorValue.mode === 'raw') {
-      const parsed = parseConfigText(editorValue.configText)
-      if (parsed.error !== undefined) {
-        setSaveError(parsed.error)
+      const trimmedName = name.trim()
+      if (trimmedName.length === 0) {
+        setSaveError('Укажите название конфигурации')
         return
       }
-    }
-
-    setIsSaving(true)
-    setSaveError(undefined)
-    const configPart =
-      editorValue.mode === 'raw'
-        ? { configText: editorValue.configText }
-        : { config: editorValue.config }
-
-    const operation =
-      mode === 'edit' && activeConfig !== undefined
-        ? updateAgentConfig(activeConfig.id, {
-            name: trimmedName,
-            ...configPart,
-          })
-        : createAgentConfig({
-            name: trimmedName,
-            folder: configScope === 'global' ? GLOBAL_CONFIG_FOLDER : null,
-            ...configPart,
-          })
-
-    void operation
-      .then((saved) => {
-        setConfigs((current) => {
-          const list = current ?? []
-          return mode === 'edit'
-            ? list.map((item) => (item.id === saved.id ? saved : item))
-            : [...list, saved]
-        })
-        setActiveId(saved.id)
-        setMode('view')
-        setActionError(undefined)
-      })
-      .catch((reason: unknown) => {
-        setSaveError(
-          reason instanceof Error
-            ? reason.message
-            : 'Не удалось сохранить конфигурацию',
+      if (
+        mode === 'create' &&
+        configScope === 'global' &&
+        (configs ?? []).some(
+          (configuration) => configuration.folder === GLOBAL_CONFIG_FOLDER,
         )
-      })
-      .finally(() => setIsSaving(false))
-  }, [activeConfig, configScope, configs, editorValue, mode, name])
+      ) {
+        setSaveError('Глобальная конфигурация .codex уже существует')
+        return
+      }
+
+      setIsSaving(true)
+      setSaveError(undefined)
+      const configPart =
+        value.mode === 'raw'
+          ? { configText: value.configText }
+          : { config: value.config }
+
+      const operation =
+        mode === 'edit' && activeConfig !== undefined
+          ? updateAgentConfig(activeConfig.id, {
+              name: trimmedName,
+              ...configPart,
+            })
+          : createAgentConfig({
+              name: trimmedName,
+              folder: configScope === 'global' ? GLOBAL_CONFIG_FOLDER : null,
+              ...configPart,
+            })
+
+      void operation
+        .then((saved) => {
+          setConfigs((current) => {
+            const list = current ?? []
+            return mode === 'edit'
+              ? list.map((item) => (item.id === saved.id ? saved : item))
+              : [...list, saved]
+          })
+          setActiveId(saved.id)
+          setMode('view')
+          setActionError(undefined)
+        })
+        .catch((reason: unknown) => {
+          setSaveError(
+            reason instanceof Error
+              ? reason.message
+              : 'Не удалось сохранить конфигурацию',
+          )
+        })
+        .finally(() => setIsSaving(false))
+    },
+    [activeConfig, configScope, configs, mode, name],
+  )
 
   /** Открывает подтверждение удаления выбранной конфигурации. */
   const handleRequestDelete = useCallback((): void => {
@@ -527,34 +510,31 @@ export const ConfigsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
                   </ConfigsAppScopeStyled>
                 </ConfigsAppFieldStyled>
               ) : null}
-              <AgentConfigEditor
+              <ConfigsAppEditor
                 disabled={isSaving}
                 issues={issues}
-                onChange={handleEditorChange}
+                onSubmit={handleSave}
                 schema={schema}
                 value={editorValue}
-              />
-              {saveError === undefined ? null : (
-                <ConfigsAppErrorStyled role="alert">
-                  {saveError}
-                </ConfigsAppErrorStyled>
-              )}
-              <ConfigsAppActionsStyled>
-                <Button
-                  isDisabled={isSaving}
-                  onPress={handleSave}
-                  variant="primary"
-                >
-                  {mode === 'edit' ? 'Сохранить' : 'Создать конфигурацию'}
-                </Button>
-                <Button
-                  isDisabled={isSaving}
-                  onPress={handleCancelEdit}
-                  variant="ghost"
-                >
-                  Отмена
-                </Button>
-              </ConfigsAppActionsStyled>
+              >
+                {saveError === undefined ? null : (
+                  <ConfigsAppErrorStyled role="alert">
+                    {saveError}
+                  </ConfigsAppErrorStyled>
+                )}
+                <ConfigsAppActionsStyled>
+                  <Button isDisabled={isSaving} type="submit" variant="primary">
+                    {mode === 'edit' ? 'Сохранить' : 'Создать конфигурацию'}
+                  </Button>
+                  <Button
+                    isDisabled={isSaving}
+                    onPress={handleCancelEdit}
+                    variant="ghost"
+                  >
+                    Отмена
+                  </Button>
+                </ConfigsAppActionsStyled>
+              </ConfigsAppEditor>
             </>
           ) : null}
 

@@ -1,8 +1,15 @@
 import type React from 'react'
-import type { ChangeEvent } from 'react'
 import { useCallback, useState } from 'react'
+import type { ControllerProps } from 'react-hook-form'
+import { Controller, useFormContext, useWatch } from 'react-hook-form'
 
-import type { AgentConfigDocument } from '../api/contracts'
+import { useAgentConfigFormContext } from '../AgentConfigForm/context'
+import type { AgentConfigFormValues } from '../AgentConfigForm/interfaces'
+import {
+  editorValueFromFormValues,
+  fieldFormName,
+  formValuesFromEditorValue,
+} from '../AgentConfigForm/model'
 import { AgentConfigEditorConfigCollection } from './ConfigCollection'
 import { AgentConfigEditorConfigField } from './ConfigField'
 import type { AgentConfigEditorProps } from './interfaces'
@@ -25,8 +32,6 @@ import {
 /** Редактирует config.toml агента в виде формы или сырого TOML-текста. */
 export const AgentConfigEditor: React.FC<AgentConfigEditorProps> = ({
   schema,
-  value,
-  onChange,
   issues = [],
   disabled = false,
   defaults,
@@ -35,9 +40,12 @@ export const AgentConfigEditor: React.FC<AgentConfigEditorProps> = ({
   isFullForm = false,
   allowProviderCreate = true,
 }) => {
+  const form = useFormContext<AgentConfigFormValues>()
+  const formContext = useAgentConfigFormContext()
+  const editorMode = useWatch({ control: form.control, name: 'mode' })
   const [error, setError] = useState<string>()
   const [showAdvanced, setShowAdvanced] = useState(false)
-  const isFormMode = value.mode === 'form'
+  const isFormMode = editorMode !== 'raw'
   const basicGroups = isFullForm
     ? schema.groups
     : schema.groups.filter((group) => basicGroupIds.includes(group.id))
@@ -48,71 +56,90 @@ export const AgentConfigEditor: React.FC<AgentConfigEditorProps> = ({
 
   const isAdvancedVisible = isFullForm || showAdvanced
 
-  const rawParseResult =
-    value.mode === 'raw' ? parseConfigText(value.configText) : undefined
-
-  const visibleError = rawParseResult?.error ?? error
-
-  /** Применяет новую структуру документа из формы. */
-  const handleDocumentChange = useCallback(
-    (config: AgentConfigDocument): void => {
-      setError(undefined)
-      onChange({ ...value, mode: 'form', config })
-    },
-    [onChange, value],
-  )
-
   /** Переводит редактор из сырого TOML в форму после разбора текста. */
   const handleSelectForm = useCallback((): void => {
     if (isFormMode) {
       return
     }
-    const parsed = parseConfigText(value.configText)
+    const rawText = form.getValues('rawText')
+    const parsed = parseConfigText(rawText)
     if (parsed.config === undefined) {
-      setError(parsed.error ?? 'Не удалось разобрать TOML')
+      form.setError('rawText', {
+        message: parsed.error ?? 'Не удалось разобрать TOML',
+      })
       return
     }
+    form.clearErrors('rawText')
     setError(undefined)
-    onChange({
-      mode: 'form',
+    const nextValue = {
+      mode: 'form' as const,
       config: parsed.config,
-      configText: value.configText,
-    })
-  }, [isFormMode, onChange, value.configText])
+      configText: rawText,
+    }
+
+    if (formContext === undefined) {
+      form.reset(formValuesFromEditorValue(schema, nextValue))
+      return
+    }
+    formContext.replaceValue(nextValue)
+  }, [form, formContext, isFormMode, schema])
 
   /** Переводит редактор из формы в сырой TOML, сериализуя документ. */
   const handleSelectRaw = useCallback((): void => {
     if (!isFormMode) {
       return
     }
-    const serialized = serializeConfigDocument(value.config)
+    const current =
+      formContext?.readValue() ??
+      editorValueFromFormValues(schema, form.getValues())
+
+    const serialized = serializeConfigDocument(current.config)
     if (serialized.text === undefined) {
       setError(serialized.error ?? 'Не удалось сериализовать конфигурацию')
       return
     }
     setError(undefined)
-    onChange({ mode: 'raw', config: value.config, configText: serialized.text })
-  }, [isFormMode, onChange, value.config])
-
-  /** Сохраняет изменённый сырой текст без переформатирования. */
-  const handleRawChange = useCallback(
-    (event: ChangeEvent<HTMLTextAreaElement>): void => {
-      setError(undefined)
-      onChange({ ...value, mode: 'raw', configText: event.target.value })
-    },
-    [onChange, value],
-  )
+    form.setValue('rawText', serialized.text)
+    form.setValue('mode', 'raw')
+  }, [form, formContext, isFormMode, schema])
 
   /** Переключает показ расширенных групп и коллекций настроек. */
   const handleToggleAdvanced = useCallback((): void => {
     setShowAdvanced((current) => !current)
   }, [])
 
+  /** Показывает поле сырого TOML с ошибкой проверки yup. */
+  const renderRawTextarea = useCallback<
+    ControllerProps<AgentConfigFormValues, 'rawText'>['render']
+  >(
+    ({ field, fieldState }) => (
+      <>
+        <AgentConfigEditorRawTextareaStyled
+          aria-invalid={fieldState.error !== undefined}
+          aria-label="Сырой TOML"
+          disabled={disabled}
+          name={field.name}
+          onBlur={field.onBlur}
+          onChange={field.onChange}
+          ref={field.ref}
+          spellCheck={false}
+          value={typeof field.value === 'string' ? field.value : ''}
+        />
+        {fieldState.error === undefined ? null : (
+          <AgentConfigEditorErrorStyled role="alert">
+            {fieldState.error.message}
+          </AgentConfigEditorErrorStyled>
+        )}
+      </>
+    ),
+    [disabled],
+  )
+
   return (
     <AgentConfigEditorStyled>
       <AgentConfigEditorModeSwitchStyled
-        role="group"
         aria-label="Режим редактирования"
+        role="group"
       >
         <AgentConfigEditorModeButtonStyled
           aria-pressed={isFormMode}
@@ -154,10 +181,9 @@ export const AgentConfigEditor: React.FC<AgentConfigEditorProps> = ({
                   defaults={defaults}
                   defaultsLabel={defaultsLabel}
                   disabled={disabled}
-                  document={value.config}
                   field={field}
                   key={field.path.join('.')}
-                  onDocumentChange={handleDocumentChange}
+                  name={fieldFormName(field.path)}
                 />
               ))}
             </AgentConfigEditorGroupStyled>
@@ -190,10 +216,9 @@ export const AgentConfigEditor: React.FC<AgentConfigEditorProps> = ({
                       defaults={defaults}
                       defaultsLabel={defaultsLabel}
                       disabled={disabled}
-                      document={value.config}
                       field={field}
                       key={field.path.join('.')}
-                      onDocumentChange={handleDocumentChange}
+                      name={fieldFormName(field.path)}
                     />
                   ))}
                 </AgentConfigEditorGroupStyled>
@@ -208,28 +233,22 @@ export const AgentConfigEditor: React.FC<AgentConfigEditorProps> = ({
                 <AgentConfigEditorConfigCollection
                   collection={collection}
                   disabled={disabled}
-                  document={value.config}
                   key={collection.id}
-                  onDocumentChange={handleDocumentChange}
                 />
               ))}
             </>
           ) : null}
         </AgentConfigEditorSectionsStyled>
       ) : (
-        <>
-          <AgentConfigEditorRawTextareaStyled
-            aria-label="Сырой TOML"
-            disabled={disabled}
-            onChange={handleRawChange}
-            spellCheck={false}
-            value={value.configText}
-          />
-        </>
+        <Controller
+          control={form.control}
+          name="rawText"
+          render={renderRawTextarea}
+        />
       )}
-      {visibleError === undefined ? null : (
+      {error === undefined ? null : (
         <AgentConfigEditorErrorStyled role="alert">
-          {visibleError}
+          {error}
         </AgentConfigEditorErrorStyled>
       )}
     </AgentConfigEditorStyled>

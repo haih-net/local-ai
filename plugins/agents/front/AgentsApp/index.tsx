@@ -43,7 +43,7 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
   const [deleteTarget, setDeleteTarget] = useState<AgentSummary>()
   const [isDeleting, setIsDeleting] = useState(false)
   const [isQuickCreating, setIsQuickCreating] = useState(false)
-  const [quickSettings, setQuickSettings] = useState<AgentConfigDocument>({})
+  const quickSettingsRef = useRef<AgentConfigDocument>({})
   const requestRef = useRef(0)
   const mainRef = useRef<HTMLDivElement>(null)
 
@@ -161,14 +161,22 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
     [load],
   )
 
+  /** Тихо запоминает изменённые главные настройки для быстрого создания. */
+  const handleQuickSettingsChange = useCallback(
+    (next: AgentConfigDocument): void => {
+      quickSettingsRef.current = next
+    },
+    [],
+  )
+
   /** Создаёт агента с готовой конфигурацией одним действием. */
   const handleQuickCreateDefault = useCallback((): void => {
     setIsQuickCreating(true)
     setActionError(undefined)
-    void createDefaultAgent(quickSettings)
+    void createDefaultAgent(quickSettingsRef.current)
       .then((agent) => {
+        quickSettingsRef.current = {}
         setActiveAgentId(agent.id)
-        setQuickSettings({})
         load()
       })
       .catch((reason: unknown) => {
@@ -179,7 +187,7 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
         )
       })
       .finally(() => setIsQuickCreating(false))
-  }, [load, quickSettings])
+  }, [load])
 
   /** Сохраняет индивидуальные настройки агента из простой формы. */
   const handleChangeSettings = useCallback(
@@ -316,8 +324,8 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
               )}
               <AgentQuickSettings
                 disabled={isQuickCreating}
-                onChange={setQuickSettings}
-                settings={quickSettings}
+                onChange={handleQuickSettingsChange}
+                settings={quickSettingsRef.current}
               />
               <AgentsAppEmptyActionsStyled>
                 <Button

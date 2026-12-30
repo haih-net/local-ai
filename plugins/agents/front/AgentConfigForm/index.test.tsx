@@ -1,7 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type React from 'react'
-import { useCallback, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AgentConfigSchema } from '../api/contracts'
@@ -48,6 +48,25 @@ const schema: AgentConfigSchema = {
       ],
     },
     {
+      id: 'instructions',
+      title: 'Инструкции',
+      description: 'Тексты инструкций агента',
+      fields: [
+        {
+          path: ['instructions'],
+          label: 'Базовые инструкции',
+          description: 'Основные инструкции модели',
+          type: 'textarea',
+        },
+        {
+          path: ['developer_instructions'],
+          label: 'Инструкции разработчика',
+          description: 'Дополнительные инструкции',
+          type: 'textarea',
+        },
+      ],
+    },
+    {
       id: 'tools',
       title: 'Инструменты',
       description: 'Набор инструментов агента',
@@ -71,7 +90,28 @@ const schema: AgentConfigSchema = {
       ],
     },
   ],
-  collections: [],
+  collections: [
+    {
+      id: 'model_providers',
+      title: 'Провайдеры моделей',
+      description: 'Подключения API моделей',
+      kind: 'map',
+      path: ['model_providers'],
+      key: {
+        kind: 'entry',
+        label: 'Идентификатор провайдера',
+        placeholder: 'polza',
+      },
+      fields: [
+        {
+          path: ['name'],
+          label: 'Название',
+          description: 'Отображаемое имя',
+          type: 'text',
+        },
+      ],
+    },
+  ],
 }
 
 interface HarnessProps {
@@ -79,37 +119,33 @@ interface HarnessProps {
   readonly mode: 'compact' | 'full'
   readonly isModeSwitchable?: boolean
   readonly onChange?: (value: AgentConfigEditorValue) => void
+  readonly onSubmit?: (value: AgentConfigEditorValue) => void
+  readonly onCancel?: () => void
 }
 
-/** Управляет значением формы и переключением её режима, как внешняя форма. */
+/** Переключает режим формы и сообщает об изменениях, не храня значение в состоянии. */
 const Harness: React.FC<HarnessProps> = ({
   initial = {},
   mode: initialMode,
   isModeSwitchable = false,
   onChange,
+  onSubmit,
+  onCancel,
 }) => {
-  const [value, setValue] = useState<AgentConfigEditorValue>({
-    mode: 'form',
-    config: initial,
-    configText: '',
-  })
+  const value = useMemo<AgentConfigEditorValue>(
+    () => ({ mode: 'form', config: initial, configText: '' }),
+    [initial],
+  )
 
   const [mode, setMode] = useState(initialMode)
-
-  /** Обновляет значение формы и сообщает о нём тесту. */
-  const handleChange = useCallback(
-    (next: AgentConfigEditorValue): void => {
-      setValue(next)
-      onChange?.(next)
-    },
-    [onChange],
-  )
 
   return (
     <AgentConfigForm
       mode={mode}
-      onChange={handleChange}
+      onChange={onChange}
+      onCancel={onCancel}
       onModeChange={isModeSwitchable ? setMode : undefined}
+      onSubmit={onSubmit}
       schema={schema}
       value={value}
     />
@@ -190,6 +226,100 @@ describe('AgentConfigForm', () => {
       expect(screen.getByLabelText('Сырой TOML')).toHaveValue(
         'model = "gpt-5"\n',
       )
+    })
+  })
+
+  it('ввод в текстовое поле не отправляет форму и не пересоздаёт соседние поля', async () => {
+    const user = userEvent.setup()
+    const onSubmit = vi.fn()
+    render(<Harness mode="full" onSubmit={onSubmit} />)
+
+    const first = screen.getByLabelText('Базовые инструкции')
+    const second = screen.getByLabelText('Инструкции разработчика')
+
+    await user.type(first, 'Отвечай кратко')
+
+    expect(first).toHaveValue('Отвечай кратко')
+    expect(screen.getByLabelText('Базовые инструкции')).toBe(first)
+    expect(screen.getByLabelText('Инструкции разработчика')).toBe(second)
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('сохраняет документ один раз по кнопке «Сохранить»', async () => {
+    const user = userEvent.setup()
+    const onSubmit = vi.fn()
+    render(
+      <Harness
+        initial={{ instructions: 'Привет', unknown_key: 'keep-me' }}
+        mode="full"
+        onSubmit={onSubmit}
+      />,
+    )
+
+    const field = screen.getByLabelText('Базовые инструкции')
+    expect(field).toHaveValue('Привет')
+    await user.type(field, '!')
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1)
+    })
+    expect(onSubmit).toHaveBeenCalledWith({
+      mode: 'form',
+      config: { instructions: 'Привет!', unknown_key: 'keep-me' },
+      configText: '',
+    })
+  })
+
+  it('не отправляет форму с повторяющимся идентификатором коллекции', async () => {
+    const user = userEvent.setup()
+    const onSubmit = vi.fn()
+    render(
+      <Harness
+        initial={{ model_providers: { polza: { name: 'Polza.ai' } } }}
+        mode="full"
+        onSubmit={onSubmit}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Добавить запись' }))
+    const keyInputs = screen.getAllByLabelText('Идентификатор провайдера')
+    expect(keyInputs).toHaveLength(2)
+    fireEvent.change(keyInputs[1] as HTMLElement, {
+      target: { value: 'polza' },
+    })
+
+    expect(
+      await screen.findByText('Такой идентификатор уже есть'),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('сбрасывает форму по кнопке «Отмена», если она остаётся смонтированной', async () => {
+    const user = userEvent.setup()
+    const onCancel = vi.fn()
+    render(
+      <Harness
+        initial={{ instructions: 'Привет' }}
+        mode="full"
+        onCancel={onCancel}
+        onSubmit={vi.fn()}
+      />,
+    )
+
+    const field = screen.getByLabelText('Базовые инструкции')
+    await user.type(field, '!')
+    expect(field).toHaveValue('Привет!')
+
+    await user.click(screen.getByRole('button', { name: 'Отмена' }))
+    expect(onCancel).toHaveBeenCalledTimes(1)
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Базовые инструкции')).toHaveValue('Привет')
     })
   })
 })

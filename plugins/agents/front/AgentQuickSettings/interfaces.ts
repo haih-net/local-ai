@@ -6,10 +6,16 @@ export interface AgentQuickSettingsProps {
   readonly configId?: string
   /** Папка конфигурации, если агент ещё не создан и значения берутся из черновика. */
   readonly folder?: string
-  /** Редактируемый документ: индивидуальные настройки агента. */
+  /** Начальные индивидуальные настройки агента. */
   readonly settings?: AgentConfigDocument
-  /** Вызывается с новым документом явно выбранных значений. */
-  readonly onChange: (settings: AgentConfigDocument) => void
+  /** Тихо сообщает об изменениях документа без сохранения. */
+  readonly onChange?: (settings: AgentConfigDocument) => void
+  /** Вызывается после проверки формы кнопкой «Сохранить». */
+  readonly onSubmit?: (settings: AgentConfigDocument) => void
+  /** Вызывается по кнопке «Отмена» рядом с сохранением. */
+  readonly onCancel?: () => void
+  /** Подпись кнопки сохранения; без onSubmit кнопка не показывается. */
+  readonly submitLabel?: string
   readonly disabled?: boolean
   /** Разрешить раскрыть форму до полной и вернуть компактный вид. */
   readonly isModeSwitchable?: boolean

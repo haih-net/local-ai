@@ -1,11 +1,19 @@
 import type React from 'react'
 import type { ChangeEvent } from 'react'
 import { useCallback, useMemo, useState } from 'react'
+import { useFormContext, useWatch } from 'react-hook-form'
 
 import { Button } from '@local-ai/ui-kit'
 
 import type { AgentConfigDocument } from '../../../api/contracts'
-import { getConfigValue, isConfigTable, setConfigValue } from '../../model'
+import { useAgentConfigFormContext } from '../../../AgentConfigForm/context'
+import type { AgentConfigFormValues } from '../../../AgentConfigForm/interfaces'
+import {
+  collectionFormName,
+  configFieldKey,
+  fieldFormName,
+} from '../../../AgentConfigForm/model'
+import { getConfigValue, isConfigTable } from '../../model'
 import {
   AgentConfigEditorConfigFieldActionsStyled,
   AgentConfigEditorConfigFieldErrorStyled,
@@ -77,6 +85,8 @@ const EMPTY_DRAFT: ProviderDraft = {
   wireApi: 'chat',
 }
 
+const PROVIDERS_COLLECTION_NAME = collectionFormName('model_providers')
+
 /** Создаёт черновик провайдера из выбранного пресета. */
 function draftFromPreset(
   preset: ProviderPreset,
@@ -113,23 +123,35 @@ function providerKeys(
 export const AgentConfigEditorConfigFieldProvider: React.FC<
   AgentConfigEditorConfigFieldProviderProps
 > = ({
-  document,
   inputId,
   descriptionId,
-  onDocumentChange,
+  value,
+  onChange,
   disabled = false,
   defaults,
   defaultsLabel = 'По умолчанию',
   allowProviderCreate = true,
 }) => {
-  const keysSource = useMemo(() => {
-    const current = getConfigValue(document, ['model_providers'])
-    return isConfigTable(current) ? document : (defaults ?? document)
-  }, [defaults, document])
+  const form = useFormContext<AgentConfigFormValues>()
+  const formContext = useAgentConfigFormContext()
+  const defaultKeys = useMemo(() => providerKeys(defaults), [defaults])
+  const collectionKeys = useWatch({
+    control: form.control,
+    name: PROVIDERS_COLLECTION_NAME,
+    compute: (entries) =>
+      Array.isArray(entries)
+        ? entries.map((entry) => entry.key).filter((key) => key.length > 0)
+        : undefined,
+  })
 
-  const keys = useMemo(() => providerKeys(keysSource), [keysSource])
-  const current = getConfigValue(document, ['model_provider'])
-  const selected = typeof current === 'string' ? current : ''
+  const baseKeys = providerKeys(formContext?.readBaseDocument())
+  const keys =
+    collectionKeys !== undefined && collectionKeys.length > 0
+      ? collectionKeys
+      : baseKeys.length > 0
+        ? baseKeys
+        : defaultKeys
+
   const inherited =
     defaults === undefined
       ? undefined
@@ -140,6 +162,11 @@ export const AgentConfigEditorConfigFieldProvider: React.FC<
       ? inherited
       : undefined
 
+  const selected = value ?? ''
+  const canAddProvider =
+    allowProviderCreate &&
+    Array.isArray(form.getValues(PROVIDERS_COLLECTION_NAME))
+
   const [isAdding, setIsAdding] = useState(false)
   const [presetId, setPresetId] = useState('polza')
   const [draft, setDraft] = useState<ProviderDraft>(() =>
@@ -148,18 +175,23 @@ export const AgentConfigEditorConfigFieldProvider: React.FC<
 
   const [error, setError] = useState<string>()
 
+  /** Сбрасывает выбранную модель при смене провайдера. */
+  const clearModel = useCallback((): void => {
+    const fields = form.getValues('fields')
+    if (Object.prototype.hasOwnProperty.call(fields, 'model')) {
+      form.setValue(fieldFormName(['model']), undefined, {
+        shouldValidate: true,
+      })
+    }
+  }, [form])
+
   /** Применяет выбранного существующего провайдера и сбрасывает модель. */
   const applyProvider = useCallback(
     (providerId: string): void => {
-      const withProvider = setConfigValue(
-        document,
-        ['model_provider'],
-        providerId.length === 0 ? undefined : providerId,
-      )
-
-      onDocumentChange(setConfigValue(withProvider, ['model'], undefined))
+      onChange(providerId.length === 0 ? undefined : providerId)
+      clearModel()
     },
-    [document, onDocumentChange],
+    [clearModel, onChange],
   )
 
   /** Обрабатывает выбор провайдера или переход к форме нового. */
@@ -167,7 +199,7 @@ export const AgentConfigEditorConfigFieldProvider: React.FC<
     (event: ChangeEvent<HTMLSelectElement>): void => {
       const next = event.target.value
       if (next === '__new__') {
-        if (!allowProviderCreate) {
+        if (!canAddProvider) {
           return
         }
         const preset =
@@ -183,7 +215,7 @@ export const AgentConfigEditorConfigFieldProvider: React.FC<
       }
       applyProvider(next)
     },
-    [allowProviderCreate, applyProvider, keys, presetId],
+    [applyProvider, canAddProvider, keys, presetId],
   )
 
   /** Начинает создание нового провайдера из выбранного пресета. */
@@ -203,12 +235,12 @@ export const AgentConfigEditorConfigFieldProvider: React.FC<
   /** Обновляет одно текстовое поле черновика провайдера. */
   const updateDraft = useCallback(
     (
-      field: 'id' | 'name' | 'baseUrl' | 'envKey' | 'wireApi',
-      value: string,
+      fieldName: 'id' | 'name' | 'baseUrl' | 'envKey' | 'wireApi',
+      nextDraftValue: string,
     ): void => {
       setDraft((currentDraft) => ({
         ...currentDraft,
-        [field]: value,
+        [fieldName]: nextDraftValue,
       }))
       setError(undefined)
     },
@@ -218,14 +250,14 @@ export const AgentConfigEditorConfigFieldProvider: React.FC<
   /** Меняет текстовое поле черновика по событию ввода. */
   const handleDraftChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>): void => {
-      const name = event.target.name
+      const draftField = event.target.name
       if (
-        name === 'id' ||
-        name === 'name' ||
-        name === 'baseUrl' ||
-        name === 'envKey'
+        draftField === 'id' ||
+        draftField === 'name' ||
+        draftField === 'baseUrl' ||
+        draftField === 'envKey'
       ) {
-        updateDraft(name, event.target.value)
+        updateDraft(draftField, event.target.value)
       }
     },
     [updateDraft],
@@ -239,7 +271,7 @@ export const AgentConfigEditorConfigFieldProvider: React.FC<
     [updateDraft],
   )
 
-  /** Добавляет нового провайдера в model_providers и выбирает его. */
+  /** Добавляет нового провайдера в коллекцию и выбирает его. */
   const handleAddProvider = useCallback((): void => {
     const id = draft.id.trim()
     if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
@@ -259,27 +291,28 @@ export const AgentConfigEditorConfigFieldProvider: React.FC<
       return
     }
 
-    const providers = getConfigValue(document, ['model_providers'])
-    const table = isConfigTable(providers) ? providers : {}
-    const nextProvider = {
-      name: draft.name.trim(),
-      base_url: draft.baseUrl.trim(),
-      ...(draft.envKey.trim().length === 0
-        ? {}
-        : { env_key: draft.envKey.trim() }),
-      wire_api: draft.wireApi,
+    const entries = form.getValues(PROVIDERS_COLLECTION_NAME)
+    if (!Array.isArray(entries)) {
+      return
+    }
+    const envKey = draft.envKey.trim()
+    const nextValues: Record<string, string | boolean | undefined> = {
+      [configFieldKey(['name'])]: draft.name.trim(),
+      [configFieldKey(['base_url'])]: draft.baseUrl.trim(),
+      [configFieldKey(['env_key'])]: envKey.length === 0 ? undefined : envKey,
+      [configFieldKey(['wire_api'])]: draft.wireApi,
     }
 
-    const withProviders = setConfigValue(document, ['model_providers'], {
-      ...table,
-      [id]: nextProvider,
-    })
-
-    const withProvider = setConfigValue(withProviders, ['model_provider'], id)
-    onDocumentChange(setConfigValue(withProvider, ['model'], undefined))
+    form.setValue(
+      PROVIDERS_COLLECTION_NAME,
+      [...entries, { key: id, values: nextValues }],
+      { shouldValidate: true },
+    )
+    onChange(id)
+    clearModel()
     setIsAdding(false)
     setError(undefined)
-  }, [document, draft, keys, onDocumentChange])
+  }, [clearModel, draft, form, keys, onChange])
 
   /** Закрывает форму добавления провайдера без изменений. */
   const handleCancelAdd = useCallback((): void => {
@@ -311,11 +344,11 @@ export const AgentConfigEditorConfigFieldProvider: React.FC<
         {selected.length > 0 && !keys.includes(selected) ? (
           <option value={selected}>{`${selected} (не настроен)`}</option>
         ) : null}
-        {allowProviderCreate ? (
+        {canAddProvider ? (
           <option value="__new__">+ Добавить нового провайдера…</option>
         ) : null}
       </AgentConfigEditorConfigFieldSelectStyled>
-      {isAdding && allowProviderCreate ? (
+      {isAdding && canAddProvider ? (
         <AgentConfigEditorConfigFieldProviderFormStyled
           aria-label="Новый провайдер"
           role="group"

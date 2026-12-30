@@ -52,8 +52,15 @@ export const AgentConfigFormModeButtonStyled = styled.button`
   }
 `
 
+/** Формирует строку действий внизу формы настроек. */
+export const AgentConfigFormActionsStyled = styled.div`
+  display: flex;
+  justify-content: flex-start;
+  gap: 0.5rem;
+`
+
 /** Формирует корневой контейнер единой формы настроек. */
-export const AgentConfigFormStyled = styled.div`
+export const AgentConfigFormStyled = styled.form`
   display: grid;
   gap: 0.75rem;
   min-width: 0;

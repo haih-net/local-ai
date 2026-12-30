@@ -2,12 +2,13 @@ import type {
   AgentConfigDocument,
   AgentConfigFieldSchema,
 } from '../../api/contracts'
+import type { AgentConfigFieldFormName } from '../../AgentConfigForm/interfaces'
 
 /** Свойства поля формы настроек агента. */
 export interface AgentConfigFieldProps {
+  /** Имя поля в react-hook-form. */
+  readonly name: AgentConfigFieldFormName
   readonly field: AgentConfigFieldSchema
-  readonly document: AgentConfigDocument
-  readonly onDocumentChange: (document: AgentConfigDocument) => void
   readonly disabled?: boolean
   /** Наследуемые или дефолтные значения для подсказок в пустых полях. */
   readonly defaults?: AgentConfigDocument

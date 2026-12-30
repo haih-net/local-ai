@@ -99,7 +99,50 @@ const schema: AgentConfigSchema = {
       ],
     },
   ],
-  collections: [],
+  collections: [
+    {
+      id: 'model_providers',
+      title: 'Провайдеры моделей',
+      description: 'Подключения API моделей',
+      kind: 'map',
+      path: ['model_providers'],
+      key: {
+        kind: 'entry',
+        label: 'Идентификатор провайдера',
+        placeholder: 'polza',
+      },
+      fields: [
+        {
+          path: ['name'],
+          label: 'Название',
+          description: 'Отображаемое имя',
+          type: 'text',
+        },
+        {
+          path: ['base_url'],
+          label: 'Базовый URL API',
+          description: 'Адрес API провайдера',
+          type: 'text',
+        },
+        {
+          path: ['env_key'],
+          label: 'Переменная с ключом',
+          description: 'Имя переменной окружения с API-ключом',
+          type: 'text',
+        },
+        {
+          path: ['wire_api'],
+          label: 'Протокол API',
+          description: 'Какой API использует провайдер',
+          type: 'select',
+          options: [
+            { value: 'responses', label: 'Responses' },
+            { value: 'chat', label: 'Chat' },
+          ],
+        },
+      ],
+    },
+  ],
 }
 
 describe('ConfigsApp', () => {
@@ -230,17 +273,21 @@ describe('ConfigsApp', () => {
     expect(nameInput).toHaveValue('Основная конфигурация')
     fireEvent.change(nameInput, { target: { value: 'Переименованная' } })
     await user.selectOptions(screen.getByLabelText('Провайдер'), '__new__')
-    fireEvent.change(screen.getByLabelText('Идентификатор'), {
+    const providerForm = within(
+      screen.getByRole('group', { name: 'Новый провайдер' }),
+    )
+
+    fireEvent.change(providerForm.getByLabelText('Идентификатор'), {
       target: { value: 'second' },
     })
-    fireEvent.change(screen.getByLabelText('Название'), {
+    fireEvent.change(providerForm.getByLabelText('Название'), {
       target: { value: 'Второй провайдер' },
     })
-    fireEvent.change(screen.getByLabelText('Базовый URL API'), {
+    fireEvent.change(providerForm.getByLabelText('Базовый URL API'), {
       target: { value: 'https://example.test/v1/' },
     })
     await user.click(
-      screen.getByRole('button', { name: 'Добавить провайдера' }),
+      providerForm.getByRole('button', { name: 'Добавить провайдера' }),
     )
     await user.click(screen.getByRole('button', { name: 'Сохранить' }))
 

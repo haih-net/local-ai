@@ -13,8 +13,6 @@ export interface AgentConfigEditorValue {
 /** Свойства редактора настроек агента. */
 export interface AgentConfigEditorProps {
   readonly schema: AgentConfigSchema
-  readonly value: AgentConfigEditorValue
-  readonly onChange: (value: AgentConfigEditorValue) => void
   readonly issues?: readonly string[]
   readonly disabled?: boolean
   /** Значения по умолчанию или наследуемые из конфигурации. */

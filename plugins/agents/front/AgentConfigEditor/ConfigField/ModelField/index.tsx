@@ -1,18 +1,28 @@
 import type React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useFormContext, useWatch } from 'react-hook-form'
 
 import { Autocomplete, Button } from '@local-ai/ui-kit'
 
+import type { AgentConfigDocument } from '../../../api/contracts'
+import { useAgentConfigFormContext } from '../../../AgentConfigForm/context'
+import type { AgentConfigFormValues } from '../../../AgentConfigForm/interfaces'
+import {
+  collectionFormName,
+  configFieldKey,
+  fieldFormName,
+} from '../../../AgentConfigForm/model'
 import { fetchProviderModels } from '../../../api/models'
 import type { AgentProviderModel } from '../../../api/contracts'
-import type { AgentConfigValue } from '../../../api/contracts'
-import { getConfigValue, isConfigTable, setConfigValue } from '../../model'
+import { getConfigValue, isConfigTable } from '../../model'
 import {
+  AgentConfigEditorConfigFieldActionsStyled,
   AgentConfigEditorConfigFieldErrorStyled,
   AgentConfigEditorConfigFieldMessageStyled,
-  AgentConfigEditorConfigFieldActionsStyled,
 } from '../index.styles'
 import type { AgentConfigEditorConfigFieldModelProps } from './interfaces'
+
+const PROVIDERS_COLLECTION_NAME = collectionFormName('model_providers')
 
 /** Форматирует размер контекста модели для подсказки в списке. */
 function formatContextLength(
@@ -27,49 +37,45 @@ function formatContextLength(
   return `${Math.round(contextLength / 1000)} тыс. токенов`
 }
 
+/** Читает адрес и ключ провайдера из унаследованного документа. */
+function defaultProviderInfo(
+  defaults: AgentConfigDocument | undefined,
+  providerId: string,
+): { readonly baseUrl?: string; readonly envKey?: string } {
+  if (defaults === undefined) {
+    return {}
+  }
+  const providers = getConfigValue(defaults, ['model_providers'])
+  if (!isConfigTable(providers)) {
+    return {}
+  }
+  const provider = providers[providerId]
+  if (!isConfigTable(provider)) {
+    return {}
+  }
+  const baseUrl = provider.base_url
+  const envKey = provider.env_key
+  return {
+    ...(typeof baseUrl === 'string' ? { baseUrl } : {}),
+    ...(typeof envKey === 'string' ? { envKey } : {}),
+  }
+}
+
 /** Показывает выбор модели из каталога выбранного провайдера с поиском. */
 export const AgentConfigEditorConfigFieldModel: React.FC<
   AgentConfigEditorConfigFieldModelProps
 > = ({
   field,
-  document,
   inputId,
   descriptionId,
-  onDocumentChange,
+  value,
+  onChange,
   disabled = false,
   defaults,
   defaultsLabel = 'По умолчанию',
 }) => {
-  const providerId =
-    getConfigValue(document, ['model_provider']) ??
-    (defaults === undefined
-      ? undefined
-      : getConfigValue(defaults, ['model_provider']))
-
-  const providers =
-    getConfigValue(document, ['model_providers']) ??
-    (defaults === undefined
-      ? undefined
-      : getConfigValue(defaults, ['model_providers']))
-
-  const provider =
-    typeof providerId === 'string' && isConfigTable(providers)
-      ? providers[providerId]
-      : undefined
-
-  const providerTable = isConfigTable(provider) ? provider : undefined
-  const baseUrl =
-    typeof providerTable?.base_url === 'string'
-      ? providerTable.base_url
-      : undefined
-
-  const envKey =
-    typeof providerTable?.env_key === 'string'
-      ? providerTable.env_key
-      : undefined
-
-  const currentValue = getConfigValue(document, field.path)
-  const currentModel = typeof currentValue === 'string' ? currentValue : ''
+  const form = useFormContext<AgentConfigFormValues>()
+  const formContext = useAgentConfigFormContext()
   const inheritedValue =
     defaults === undefined ? undefined : getConfigValue(defaults, field.path)
 
@@ -77,6 +83,75 @@ export const AgentConfigEditorConfigFieldModel: React.FC<
     typeof inheritedValue === 'string' && inheritedValue.length > 0
       ? inheritedValue
       : undefined
+
+  const inheritedProvider =
+    defaults === undefined
+      ? undefined
+      : getConfigValue(defaults, ['model_provider'])
+
+  const inheritedProviderId =
+    typeof inheritedProvider === 'string' && inheritedProvider.length > 0
+      ? inheritedProvider
+      : undefined
+
+  /** Читает строковое поле провайдера из значений записи или её неизвестных ключей. */
+  function providerFieldValue(
+    entry: {
+      readonly values: Record<string, unknown>
+      readonly extra?: Record<string, unknown> | undefined
+    },
+    name: string,
+  ): string | undefined {
+    const fromValues = entry.values[configFieldKey([name])]
+    if (typeof fromValues === 'string') {
+      return fromValues
+    }
+    const fromExtra = entry.extra?.[name]
+    return typeof fromExtra === 'string' ? fromExtra : undefined
+  }
+
+  const providerInfo = useWatch({
+    control: form.control,
+    name: [fieldFormName(['model_provider']), PROVIDERS_COLLECTION_NAME],
+    compute: ([providerValue, entries]) => {
+      const providerId =
+        typeof providerValue === 'string' && providerValue.length > 0
+          ? providerValue
+          : inheritedProviderId
+
+      if (providerId === undefined) {
+        return { baseUrl: undefined, envKey: undefined }
+      }
+      if (Array.isArray(entries)) {
+        const entry = entries.find((item) => item.key === providerId)
+        if (entry !== undefined) {
+          return {
+            baseUrl: providerFieldValue(entry, 'base_url'),
+            envKey: providerFieldValue(entry, 'env_key'),
+          }
+        }
+        const fallback = defaultProviderInfo(defaults, providerId)
+        return { baseUrl: fallback.baseUrl, envKey: fallback.envKey }
+      }
+      const baseProvider = defaultProviderInfo(
+        formContext?.readBaseDocument(),
+        providerId,
+      )
+
+      if (
+        baseProvider.baseUrl !== undefined ||
+        baseProvider.envKey !== undefined
+      ) {
+        return { baseUrl: baseProvider.baseUrl, envKey: baseProvider.envKey }
+      }
+      const fallback = defaultProviderInfo(defaults, providerId)
+      return { baseUrl: fallback.baseUrl, envKey: fallback.envKey }
+    },
+  })
+
+  const baseUrl = providerInfo.baseUrl
+  const envKey = providerInfo.envKey
+  const currentModel = value ?? ''
 
   const [models, setModels] = useState<readonly AgentProviderModel[]>([])
   const [isLoading, setIsLoading] = useState(false)
@@ -152,23 +227,9 @@ export const AgentConfigEditorConfigFieldModel: React.FC<
     return list
   }, [currentModel, models])
 
-  /** Записывает выбранную модель в документ конфигурации. */
-  const handleValueChange = useCallback(
-    (nextValue: string | undefined): void => {
-      onDocumentChange(
-        setConfigValue(
-          document,
-          field.path,
-          nextValue === undefined ? undefined : (nextValue as AgentConfigValue),
-        ),
-      )
-    },
-    [document, field.path, onDocumentChange],
-  )
-
   /** Повторяет запрос каталога моделей после ошибки. */
   const handleRetry = useCallback((): void => {
-    setRetryToken((value) => value + 1)
+    setRetryToken((current) => current + 1)
   }, [])
 
   if (baseUrl === undefined || baseUrl.trim().length === 0) {
@@ -188,7 +249,7 @@ export const AgentConfigEditorConfigFieldModel: React.FC<
         id={inputId}
         isLoading={isLoading}
         loadingText="Загрузка моделей…"
-        onChange={handleValueChange}
+        onChange={onChange}
         options={options}
         placeholder={
           inheritedModel === undefined

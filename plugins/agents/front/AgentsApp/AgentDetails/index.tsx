@@ -37,6 +37,11 @@ export const AgentsAppAgentDetails: React.FC<AgentsAppAgentDetailsProps> = ({
     setShowSettings((value) => !value)
   }, [])
 
+  /** Закрывает настройки и возвращает карточку к диалогам. */
+  const handleCloseSettings = useCallback((): void => {
+    setShowSettings(false)
+  }, [])
+
   return (
     <AgentsAppAgentDetailsStyled>
       <AgentsAppAgentDetailsHeaderStyled>
@@ -56,6 +61,7 @@ export const AgentsAppAgentDetails: React.FC<AgentsAppAgentDetailsProps> = ({
         <AgentsAppAgentDetailsSettings
           agent={agent}
           onChangeSettings={onChangeSettings}
+          onCloseSettings={handleCloseSettings}
           onDelete={onDelete}
           onEdit={onEdit}
           onOpenConfig={onOpenConfig}

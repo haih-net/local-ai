@@ -859,11 +859,40 @@ describe('AgentsApp', () => {
     const shell = await screen.findByLabelText('Командная оболочка')
     expect(shell).toBeChecked()
     await user.click(shell)
+    expect(mockedUpdateAgent).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
 
     await waitFor(() => {
       expect(mockedUpdateAgent).toHaveBeenCalledWith(mainAgent.id, {
         settings: { features: { shell_tool: false } },
       })
     })
+  })
+
+  it('закрывает настройки агента по кнопке «Отмена» без сохранения', async () => {
+    mockedFetchSchema.mockResolvedValue(quickSchema)
+
+    const user = userEvent.setup()
+    render(<AgentsApp />)
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Настройки агента' }),
+    )
+
+    const shell = await screen.findByLabelText('Командная оболочка')
+    expect(shell).toBeChecked()
+    await user.click(shell)
+    expect(shell).not.toBeChecked()
+
+    await user.click(screen.getByRole('button', { name: 'Отмена' }))
+
+    expect(
+      screen.queryByRole('button', { name: 'Изменить' }),
+    ).not.toBeInTheDocument()
+    expect(mockedUpdateAgent).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Настройки агента' }))
+    expect(await screen.findByLabelText('Командная оболочка')).toBeChecked()
   })
 })

@@ -94,9 +94,18 @@ const configuration: AgentConfiguration = {
 const Harness: React.FC<{
   readonly initial?: AgentConfigDocument
   readonly onChange: (settings: AgentConfigDocument) => void
+  readonly onSubmit?: (settings: AgentConfigDocument) => void
+  readonly onCancel?: () => void
   readonly configId?: string
   readonly isModeSwitchable?: boolean
-}> = ({ initial = {}, onChange, configId, isModeSwitchable = false }) => {
+}> = ({
+  initial = {},
+  onChange,
+  onSubmit,
+  onCancel,
+  configId,
+  isModeSwitchable = false,
+}) => {
   const [settings, setSettings] = useState<AgentConfigDocument>(initial)
   const handleChange = useCallback(
     (next: AgentConfigDocument): void => {
@@ -111,6 +120,8 @@ const Harness: React.FC<{
       configId={configId}
       isModeSwitchable={isModeSwitchable}
       onChange={handleChange}
+      onCancel={onCancel}
+      onSubmit={onSubmit}
       settings={settings}
     />
   )
@@ -215,6 +226,60 @@ describe('AgentQuickSettings', () => {
 
     await waitFor(() => {
       expect(screen.getByLabelText('Каталог скилов в контексте')).toBeChecked()
+    })
+  })
+
+  it('не отправляет настройки при изменении и сохраняет по кнопке «Сохранить»', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const onSubmit = vi.fn()
+    render(
+      <AgentQuickSettings
+        onChange={onChange}
+        onSubmit={onSubmit}
+        settings={{}}
+      />,
+    )
+
+    const shell = await screen.findByLabelText('Командная оболочка')
+    await user.click(shell)
+
+    expect(onChange).toHaveBeenLastCalledWith({
+      features: { shell_tool: true },
+    })
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith({
+        features: { shell_tool: true },
+      })
+    })
+  })
+
+  it('сбрасывает изменения по кнопке «Отмена» и сообщает об отмене', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const onCancel = vi.fn()
+    render(
+      <AgentQuickSettings
+        onChange={onChange}
+        onCancel={onCancel}
+        onSubmit={vi.fn()}
+        settings={{}}
+      />,
+    )
+
+    const shell = await screen.findByLabelText('Командная оболочка')
+    expect(shell).not.toBeChecked()
+    await user.click(shell)
+    expect(shell).toBeChecked()
+
+    await user.click(screen.getByRole('button', { name: 'Отмена' }))
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    await waitFor(() => {
+      expect(screen.getByLabelText('Командная оболочка')).not.toBeChecked()
     })
   })
 })

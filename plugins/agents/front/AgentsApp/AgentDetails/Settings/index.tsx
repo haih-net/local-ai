@@ -1,5 +1,5 @@
 import type React from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback } from 'react'
 
 import { Button } from '@local-ai/ui-kit'
 
@@ -17,20 +17,17 @@ import { AgentsAppAgentDetailsSettingsStyled } from './index.styles'
 /** Показывает свойства, действия и главные настройки выбранного агента. */
 export const AgentsAppAgentDetailsSettings: React.FC<
   AgentsAppAgentDetailsSettingsProps
-> = ({ agent, onOpenConfig, onEdit, onDelete, onChangeSettings }) => {
-  const [settings, setSettings] = useState<AgentConfigDocument>(
-    agent.settings ?? {},
-  )
-
-  /** Синхронизирует локальные настройки при смене выбранного агента. */
-  useEffect(() => {
-    setSettings(agent.settings ?? {})
-  }, [agent.id, agent.settings])
-
-  /** Сохраняет новые индивидуальные настройки агента. */
-  const handleSettingsChange = useCallback(
+> = ({
+  agent,
+  onOpenConfig,
+  onEdit,
+  onDelete,
+  onChangeSettings,
+  onCloseSettings,
+}) => {
+  /** Сохраняет новые индивидуальные настройки агента по кнопке «Сохранить». */
+  const handleSettingsSubmit = useCallback(
     (next: AgentConfigDocument): void => {
-      setSettings(next)
       onChangeSettings(agent.id, next)
     },
     [agent.id, onChangeSettings],
@@ -89,8 +86,10 @@ export const AgentsAppAgentDetailsSettings: React.FC<
       <AgentQuickSettings
         configId={agent.configId}
         isModeSwitchable
-        onChange={handleSettingsChange}
-        settings={settings}
+        onCancel={onCloseSettings}
+        onSubmit={handleSettingsSubmit}
+        settings={agent.settings}
+        submitLabel="Сохранить"
       />
     </AgentsAppAgentDetailsSettingsStyled>
   )

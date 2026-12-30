@@ -1,11 +1,14 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type React from 'react'
-import { useCallback, useState } from 'react'
+import { useMemo } from 'react'
+import { FormProvider } from 'react-hook-form'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { AgentConfigSchema } from '../api/contracts'
+import type { AgentConfigDocument, AgentConfigSchema } from '../api/contracts'
 import { fetchProviderModels } from '../api/models'
+import { AgentConfigFormContext } from '../AgentConfigForm/context'
+import { useAgentConfigForm } from '../AgentConfigForm/hooks/useAgentConfigForm'
 import { AgentConfigEditor } from '.'
 import type { AgentConfigEditorValue } from './interfaces'
 
@@ -139,28 +142,47 @@ interface HarnessProps {
   readonly initial: AgentConfigEditorValue
   readonly onChange?: (value: AgentConfigEditorValue) => void
   readonly issues?: readonly string[]
+  readonly defaults?: AgentConfigDocument
+  readonly defaultsLabel?: string
+  readonly allowProviderCreate?: boolean
+  readonly basicGroupIds?: readonly string[]
 }
 
-/** Управляет значением редактора, как это делает внешняя форма. */
-const Harness: React.FC<HarnessProps> = ({ initial, onChange, issues }) => {
-  const [value, setValue] = useState(initial)
+/** Держит форму редактора на react-hook-form, как это делает AgentConfigForm. */
+const Harness: React.FC<HarnessProps> = ({
+  initial,
+  onChange,
+  issues,
+  defaults,
+  defaultsLabel,
+  allowProviderCreate,
+  basicGroupIds,
+}) => {
+  const { form, readValue, replaceValue, readBaseDocument } =
+    useAgentConfigForm({
+      schema,
+      value: initial,
+      ...(onChange === undefined ? {} : { onChange }),
+    })
 
-  /** Обновляет значение редактора и сообщает о нём тесту. */
-  const handleChange = useCallback(
-    (next: AgentConfigEditorValue): void => {
-      setValue(next)
-      onChange?.(next)
-    },
-    [onChange],
+  const contextValue = useMemo(
+    () => ({ readValue, replaceValue, readBaseDocument }),
+    [readBaseDocument, readValue, replaceValue],
   )
 
   return (
-    <AgentConfigEditor
-      issues={issues}
-      onChange={handleChange}
-      schema={schema}
-      value={value}
-    />
+    <FormProvider {...form}>
+      <AgentConfigFormContext.Provider value={contextValue}>
+        <AgentConfigEditor
+          allowProviderCreate={allowProviderCreate}
+          basicGroupIds={basicGroupIds}
+          defaults={defaults}
+          defaultsLabel={defaultsLabel}
+          issues={issues}
+          schema={schema}
+        />
+      </AgentConfigFormContext.Provider>
+    </FormProvider>
   )
 }
 
@@ -351,7 +373,9 @@ describe('AgentConfigEditor', () => {
     await user.click(screen.getByRole('button', { name: 'Сырой TOML' }))
     const rawTextarea = screen.getByLabelText('Сырой TOML')
     fireEvent.change(rawTextarea, { target: { value: 'model = [' } })
-    expect(screen.getByRole('alert')).toHaveTextContent('Некорректный TOML')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Некорректный TOML',
+    )
 
     await user.click(screen.getByRole('button', { name: 'Форма' }))
     expect(screen.getByLabelText('Сырой TOML')).toBeInTheDocument()
@@ -487,7 +511,7 @@ describe('AgentConfigEditor', () => {
 
   it('показывает наследуемые значения и не даёт создавать провайдера в режиме переопределений', () => {
     render(
-      <AgentConfigEditor
+      <Harness
         allowProviderCreate={false}
         basicGroupIds={['model', 'general']}
         defaults={{
@@ -497,9 +521,7 @@ describe('AgentConfigEditor', () => {
           approval_policy: 'never',
         }}
         defaultsLabel="Наследуется"
-        onChange={vi.fn()}
-        schema={schema}
-        value={formValue({})}
+        initial={formValue({})}
       />,
     )
 

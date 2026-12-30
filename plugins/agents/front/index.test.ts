@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { AgentActivityProvider } from './ActivityProvider'
 import { AgentsApp } from './AgentsApp'
+import { SnackbarProvider } from './SnackbarProvider'
 import { ConfigsApp } from './ConfigsApp'
 import { MainAgentApp } from './MainAgentApp'
 import { ModelRequestsApp } from './ModelRequestsApp'
@@ -25,6 +26,9 @@ describe('agentsPlugin', () => {
 
     expect(agentsPlugin.id).toBe('agents')
     expect(registerRootProvider).toHaveBeenCalledWith(AgentActivityProvider)
+    expect(registerRootProvider).toHaveBeenCalledWith(SnackbarProvider, {
+      priority: 100,
+    })
     expect(registerSystemApp).toHaveBeenNthCalledWith(1, {
       id: 'main-agent',
       title: 'ИИ-Агент',

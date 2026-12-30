@@ -47,7 +47,7 @@ const meta = {
     onOpenConfig: () => undefined,
     onEdit: () => undefined,
     onDelete: () => undefined,
-    onChangeSettings: () => undefined,
+    onChangeSettings: async () => true,
   },
 } satisfies Meta<typeof AgentsAppAgentDetails>
 

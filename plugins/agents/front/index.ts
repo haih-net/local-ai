@@ -3,10 +3,14 @@ import { Bot, ListTodo, ScrollText, Settings2, Users } from 'lucide-react'
 import type { FrontPlugin } from '@local-ai/plugin-contracts/front'
 import { AgentActivityProvider } from './ActivityProvider'
 import { AgentsApp } from './AgentsApp'
+import { SnackbarProvider } from './SnackbarProvider'
 import { ConfigsApp } from './ConfigsApp'
 import { MainAgentApp } from './MainAgentApp'
 import { ModelRequestsApp } from './ModelRequestsApp'
 import { TaskManagerApp } from './TaskManagerApp'
+
+/** Приоритет снекбара: выше темы, чтобы уведомления наследовали её CSS-переменные. */
+const SNACKBAR_PROVIDER_PRIORITY = 100
 
 /** Регистрирует провайдер живого потока агентов и приложения рабочего стола. */
 const activateAgents = ({
@@ -14,6 +18,9 @@ const activateAgents = ({
   registerSystemApp,
 }: Parameters<FrontPlugin['activate']>[0]): void => {
   registerRootProvider(AgentActivityProvider)
+  registerRootProvider(SnackbarProvider, {
+    priority: SNACKBAR_PROVIDER_PRIORITY,
+  })
   registerSystemApp({
     id: 'main-agent',
     title: 'ИИ-Агент',
@@ -66,5 +73,6 @@ export { TaskManagerApp } from './TaskManagerApp'
 export { TaskManagerStatus } from './TaskManagerStatus'
 export type { TaskManagerStatusProps } from './TaskManagerStatus/interfaces'
 export { useAgentActivity } from './useAgentActivity'
+export { useSnackbar } from './useSnackbar'
 
 export default agentsPlugin

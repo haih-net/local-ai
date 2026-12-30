@@ -34,6 +34,7 @@ import type {
   AgentDialogSummary,
   AgentSummary,
 } from '../api/contracts'
+import { SnackbarProvider } from '../SnackbarProvider'
 import { AgentsApp } from '.'
 
 vi.mock('../api/agents', () => ({
@@ -846,11 +847,15 @@ describe('AgentsApp', () => {
     expect(screen.getByLabelText('Базовые инструкции')).toBeInTheDocument()
   })
 
-  it('сохраняет главную настройку выбранного агента', async () => {
+  it('сохраняет главную настройку, показывает успех и закрывает настройки', async () => {
     mockedFetchSchema.mockResolvedValue(quickSchema)
 
     const user = userEvent.setup()
-    render(<AgentsApp />)
+    render(
+      <SnackbarProvider>
+        <AgentsApp />
+      </SnackbarProvider>,
+    )
 
     await user.click(
       await screen.findByRole('button', { name: 'Настройки агента' }),
@@ -868,6 +873,36 @@ describe('AgentsApp', () => {
         settings: { features: { shell_tool: false } },
       })
     })
+    expect(
+      await screen.findByText('Настройки агента сохранены'),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Изменить' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('оставляет настройки открытыми и показывает ошибку, если сохранить не удалось', async () => {
+    mockedFetchSchema.mockResolvedValue(quickSchema)
+    mockedUpdateAgent.mockRejectedValueOnce(new Error('Сервер недоступен'))
+
+    const user = userEvent.setup()
+    render(
+      <SnackbarProvider>
+        <AgentsApp />
+      </SnackbarProvider>,
+    )
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Настройки агента' }),
+    )
+    await screen.findByLabelText('Командная оболочка')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(await screen.findByText('Сервер недоступен')).toBeInTheDocument()
+    expect(
+      screen.queryByText('Настройки агента сохранены'),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Изменить' })).toBeInTheDocument()
   })
 
   it('закрывает настройки агента по кнопке «Отмена» без сохранения', async () => {

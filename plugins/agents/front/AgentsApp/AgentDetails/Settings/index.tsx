@@ -1,5 +1,5 @@
 import type React from 'react'
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 
 import { Button } from '@local-ai/ui-kit'
 
@@ -25,12 +25,20 @@ export const AgentsAppAgentDetailsSettings: React.FC<
   onChangeSettings,
   onCloseSettings,
 }) => {
-  /** Сохраняет новые индивидуальные настройки агента по кнопке «Сохранить». */
+  const [isSaving, setIsSaving] = useState(false)
+
+  /** Сохраняет настройки агента и закрывает панель при успехе. */
   const handleSettingsSubmit = useCallback(
     (next: AgentConfigDocument): void => {
-      onChangeSettings(agent.id, next)
+      setIsSaving(true)
+      void onChangeSettings(agent.id, next).then((isSaved) => {
+        setIsSaving(false)
+        if (isSaved) {
+          onCloseSettings()
+        }
+      })
     },
-    [agent.id, onChangeSettings],
+    [agent.id, onChangeSettings, onCloseSettings],
   )
 
   /** Открывает форму редактирования выбранного агента. */
@@ -85,6 +93,7 @@ export const AgentsAppAgentDetailsSettings: React.FC<
       </AgentsAppAgentDetailsListStyled>
       <AgentQuickSettings
         configId={agent.configId}
+        disabled={isSaving}
         isModeSwitchable
         onCancel={onCloseSettings}
         onSubmit={handleSettingsSubmit}

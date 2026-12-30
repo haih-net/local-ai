@@ -50,11 +50,11 @@ export interface AgentsAppAgentDetailsProps {
   readonly onOpenConfig: (configId: string) => void
   readonly onEdit: (agentId: string) => void
   readonly onDelete: (agentId: string) => void
-  /** Сохраняет индивидуальные настройки агента из простой формы. */
+  /** Сохраняет индивидуальные настройки агента; возвращает `true` при успехе. */
   readonly onChangeSettings: (
     agentId: string,
     settings: AgentConfigDocument,
-  ) => void
+  ) => Promise<boolean>
 }
 
 /** Свойства панели настроек выбранного агента. */
@@ -63,10 +63,11 @@ export interface AgentsAppAgentDetailsSettingsProps {
   readonly onOpenConfig: (configId: string) => void
   readonly onEdit: (agentId: string) => void
   readonly onDelete: (agentId: string) => void
+  /** Сохраняет индивидуальные настройки агента; возвращает `true` при успехе. */
   readonly onChangeSettings: (
     agentId: string,
     settings: AgentConfigDocument,
-  ) => void
+  ) => Promise<boolean>
   /** Закрывает панель настроек и возвращает карточку к диалогам. */
   readonly onCloseSettings: () => void
 }

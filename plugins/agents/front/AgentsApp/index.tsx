@@ -17,6 +17,7 @@ import type { AgentConfigDocument, AgentSummary } from '../api/contracts'
 import { AgentsAppAgentDetails } from './AgentDetails'
 import { AgentsAppAgentList } from './AgentList'
 import { AgentsAppConfirmDialog } from './ConfirmDialog'
+import { useSnackbar } from '../useSnackbar'
 import { useAgentDialogs } from './hooks/useAgentDialogs'
 import {
   AgentsAppBodyStyled,
@@ -32,6 +33,7 @@ import {
 
 /** Управляет списком агентов, их созданием через мастер и удалением. */
 export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
+  const snackbar = useSnackbar()
   const [agents, setAgents] = useState<readonly AgentSummary[]>()
   const [loadError, setLoadError] = useState<string>()
   const [actionError, setActionError] = useState<string>()
@@ -151,14 +153,18 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
     setActionError(undefined)
   }, [])
 
-  /** Показывает сохранённого агентом и возвращает список. */
+  /** Показывает сохранённого агента, сообщает об успехе и возвращает список. */
   const handleSaved = useCallback(
     (agent: AgentSummary): void => {
+      snackbar?.addMessage(
+        formMode === 'edit' ? 'Агент сохранён' : 'Агент создан',
+        { variant: 'success' },
+      )
       setActiveAgentId(agent.id)
       setFormMode('list')
       load()
     },
-    [load],
+    [formMode, load, snackbar],
   )
 
   /** Тихо запоминает изменённые главные настройки для быстрого создания. */
@@ -176,6 +182,7 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
     void createDefaultAgent(quickSettingsRef.current)
       .then((agent) => {
         quickSettingsRef.current = {}
+        snackbar?.addMessage('Агент создан', { variant: 'success' })
         setActiveAgentId(agent.id)
         load()
       })
@@ -187,23 +194,30 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
         )
       })
       .finally(() => setIsQuickCreating(false))
-  }, [load])
+  }, [load, snackbar])
 
-  /** Сохраняет индивидуальные настройки агента из простой формы. */
+  /** Сохраняет индивидуальные настройки агента и сообщает об успехе. */
   const handleChangeSettings = useCallback(
-    (agentId: string, settings: AgentConfigDocument): void => {
+    (agentId: string, settings: AgentConfigDocument): Promise<boolean> => {
       setActionError(undefined)
-      void updateAgent(agentId, { settings })
-        .then(() => load())
+      return updateAgent(agentId, { settings })
+        .then(() => {
+          snackbar?.addMessage('Настройки агента сохранены', {
+            variant: 'success',
+          })
+          load()
+          return true
+        })
         .catch((reason: unknown) => {
           setActionError(
             reason instanceof Error
               ? reason.message
               : 'Не удалось сохранить настройки агента',
           )
+          return false
         })
     },
-    [load],
+    [load, snackbar],
   )
 
   /** Открывает подтверждение удаления выбранного агента. */
@@ -233,6 +247,7 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
             setActiveAgentId(undefined)
           }
           setDeleteTarget(undefined)
+          snackbar?.addMessage('Агент удалён', { variant: 'success' })
           load()
         })
         .catch((reason: unknown) => {
@@ -245,7 +260,7 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
         })
         .finally(() => setIsDeleting(false))
     },
-    [activeAgentId, load],
+    [activeAgentId, load, snackbar],
   )
 
   return (

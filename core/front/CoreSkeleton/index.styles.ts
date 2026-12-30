@@ -1,7 +1,22 @@
 import { styled } from '@linaria/react'
 
+/** Заглушка верхней системной панели на время загрузки интерфейса. */
+export const CoreSkeletonTopPanelStyled = styled.div`
+  grid-area: panel;
+  height: 2.5rem;
+  background: rgba(44, 0, 30, 0.9);
+`
+
+/** Заглушка вертикального дока приложений слева на время загрузки интерфейса. */
+export const CoreSkeletonDockStyled = styled.div`
+  grid-area: dock;
+  width: 3.75rem;
+  background: rgba(44, 0, 30, 0.9);
+`
+
 /** Заглушка будущего окна рабочего стола. */
 export const CoreSkeletonWindowStyled = styled.div`
+  grid-area: window;
   align-self: center;
   justify-self: center;
   width: min(52rem, 72vw);
@@ -26,18 +41,16 @@ export const CoreSkeletonWindowStyled = styled.div`
   }
 `
 
-/** Заглушка панели задач внизу рабочего стола. */
-export const CoreSkeletonTaskbarStyled = styled.div`
-  height: 3rem;
-  background: rgba(44, 0, 30, 0.9);
-`
-
 /** Формирует нейтральную поверхность ядра на время загрузки интерфейсных модулей. */
 export const CoreSkeletonStyled = styled.div`
   position: fixed;
   inset: 0;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    'panel panel'
+    'dock window';
   overflow: hidden;
   background:
     radial-gradient(

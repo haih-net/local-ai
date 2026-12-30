@@ -63,6 +63,8 @@ export { ConfigsApp } from './ConfigsApp'
 export { MainAgentApp } from './MainAgentApp'
 export { ModelRequestsApp } from './ModelRequestsApp'
 export { TaskManagerApp } from './TaskManagerApp'
+export { TaskManagerStatus } from './TaskManagerStatus'
+export type { TaskManagerStatusProps } from './TaskManagerStatus/interfaces'
 export { useAgentActivity } from './useAgentActivity'
 
 export default agentsPlugin

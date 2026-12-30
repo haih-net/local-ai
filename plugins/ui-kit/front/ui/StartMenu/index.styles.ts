@@ -33,12 +33,12 @@ export const StartMenuItemsStyled = styled.ul`
 /** Формирует панель меню с адаптивным положением и анимацией появления. */
 export const StartMenuPanelStyled = styled.div`
   position: absolute;
+  top: 0.5rem;
   right: 0.5rem;
-  bottom: 0.5rem;
   left: 0.5rem;
   display: flex;
   width: auto;
-  max-height: calc(100% - 1.5rem);
+  max-height: calc(100% - 1rem);
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--local-ai-color-border-strong);
@@ -47,21 +47,19 @@ export const StartMenuPanelStyled = styled.div`
   box-shadow: var(--local-ai-shadow-panel);
   backdrop-filter: blur(22px) saturate(130%);
   pointer-events: auto;
-  transform-origin: bottom left;
+  transform-origin: top left;
   animation: start-menu-in 140ms ease-out;
 
   @keyframes start-menu-in {
     from {
       opacity: 0;
-      transform: translateY(0.5rem) scale(0.98);
+      transform: translateY(-0.5rem) scale(0.98);
     }
   }
 
   @media (min-width: 36em) {
     right: auto;
-    bottom: 0.75rem;
-    left: 0.75rem;
-    width: min(26rem, calc(100% - 1.5rem));
+    width: min(26rem, calc(100% - 1rem));
   }
 `
 

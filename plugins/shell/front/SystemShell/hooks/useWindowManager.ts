@@ -50,7 +50,7 @@ const createWindowId = (
     : `${appId}:${agentId}:${dialogKey}`
 }
 
-/** Управляет открытыми окнами, их порядком и состоянием на панели задач. */
+/** Управляет открытыми окнами, их порядком и активностью. */
 export const useWindowManager = (): WindowManager => {
   const [windows, setWindows] = useState<ReadonlyArray<SystemWindowState>>([])
   const nextZIndex = useRef(1)
@@ -212,19 +212,6 @@ export const useWindowManager = (): WindowManager => {
     [],
   )
 
-  /** Сворачивает активное окно или активирует выбранное с панели задач. */
-  const selectTaskbarWindow = useCallback(
-    (windowState: SystemWindowState): void => {
-      if (windowState.active && !windowState.minimized) {
-        minimizeWindow(windowState.windowId)
-        return
-      }
-
-      activateWindow(windowState.windowId)
-    },
-    [activateWindow, minimizeWindow],
-  )
-
   return {
     activateWindow,
     closeWindow,
@@ -232,7 +219,6 @@ export const useWindowManager = (): WindowManager => {
     moveWindow,
     openApp,
     resizeWindow,
-    selectTaskbarWindow,
     toggleMaximized,
     windows,
   }

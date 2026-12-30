@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { Bot, Info, Settings } from 'lucide-react'
 import type React from 'react'
 
 import type { SystemAppDefinition } from './interfaces'
@@ -7,17 +8,31 @@ import { SystemShell } from '.'
 /** Показывает тестовое содержимое окна приложения. */
 const StoryApp: React.FC = () => <p>Содержимое приложения</p>
 
-/** Заменяет значок тестового приложения без подключения другого плагина. */
-const StoryIcon: React.FC = () => <span aria-hidden="true">◆</span>
-
 const apps: readonly SystemAppDefinition[] = [
   {
-    id: 'story',
+    id: 'agents',
     sourcePluginId: 'story',
-    title: 'Пример приложения',
+    title: 'Агенты',
     description: 'Приложение из независимого плагина',
-    icon: StoryIcon,
+    icon: Bot,
     component: StoryApp,
+  },
+  {
+    id: 'settings',
+    sourcePluginId: 'story',
+    title: 'Настройки',
+    description: 'Настройки оформления',
+    icon: Settings,
+    component: StoryApp,
+  },
+  {
+    id: 'about',
+    sourcePluginId: 'story',
+    title: 'О системе',
+    description: 'Сведения о системе',
+    icon: Info,
+    component: StoryApp,
+    order: Number.MAX_SAFE_INTEGER,
   },
 ]
 
@@ -27,7 +42,7 @@ const meta = {
   args: { apps, reportPluginError: () => undefined },
 } satisfies Meta<typeof SystemShell>
 
-/** Кейс рабочего пространства с ярлыками, меню «Пуск» и панелью задач. */
+/** Кейс рабочего стола с верхней панелью, доком слева и меню «Пуск». */
 export const РабочийСтол: StoryObj<typeof meta> = {}
 
 export default meta

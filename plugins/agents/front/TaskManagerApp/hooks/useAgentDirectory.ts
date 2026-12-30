@@ -7,7 +7,7 @@ import type { AgentSummary } from '../../api/contracts'
 import type { AgentDirectory } from '../interfaces'
 
 /** Загружает список агентов для подписей карточек и формы новой задачи. */
-export const useAgentDirectory = (): AgentDirectory => {
+export const useAgentDirectory = (enabled = true): AgentDirectory => {
   const [agents, setAgents] = useState<readonly AgentSummary[]>([])
   const [error, setError] = useState<string>()
 
@@ -39,16 +39,24 @@ export const useAgentDirectory = (): AgentDirectory => {
   }, [])
 
   useEffect(() => {
+    if (!enabled) {
+      return
+    }
+
     reload()
-  }, [reload])
+  }, [enabled, reload])
 
   useEffect(() => {
+    if (!enabled) {
+      return
+    }
+
     window.addEventListener(AGENT_LIST_CHANGED_EVENT, reload)
 
     return () => {
       window.removeEventListener(AGENT_LIST_CHANGED_EVENT, reload)
     }
-  }, [reload])
+  }, [enabled, reload])
 
   return { agents, ...(error === undefined ? {} : { error }) }
 }

@@ -1,43 +1,14 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type React from 'react'
 import { useCallback } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { openSystemApp } from '@local-ai/plugin-contracts/front'
 import type { SystemAppComponentProps } from '@local-ai/plugin-contracts/front'
 
-import {
-  createDesktopShortcut,
-  deleteDesktopShortcut,
-  fetchDesktopShortcutAgentTargets,
-  fetchDesktopShortcuts,
-  updateDesktopShortcut,
-} from '../api/desktopShortcuts'
-import type { DesktopShortcut } from '../api/contracts'
 import type { SystemAppDefinition } from './interfaces'
 import { SystemShell } from '.'
-
-vi.mock('../api/desktopShortcuts', () => ({
-  fetchDesktopShortcuts: vi.fn(),
-  fetchDesktopShortcutAgentTargets: vi.fn(),
-  createDesktopShortcut: vi.fn(),
-  updateDesktopShortcut: vi.fn(),
-  deleteDesktopShortcut: vi.fn(),
-}))
-
-const mockedFetchShortcuts = vi.mocked(fetchDesktopShortcuts)
-const mockedFetchAgentTargets = vi.mocked(fetchDesktopShortcutAgentTargets)
-const mockedCreateShortcut = vi.mocked(createDesktopShortcut)
-const mockedUpdateShortcut = vi.mocked(updateDesktopShortcut)
-const mockedDeleteShortcut = vi.mocked(deleteDesktopShortcut)
 
 /** Показывает тестовое содержимое системного приложения. */
 const TestApp: React.FC<SystemAppComponentProps> = () => (
@@ -104,56 +75,36 @@ const renderSystemShell = (
     <SystemShell apps={extendedApps} reportPluginError={ignorePluginError} />,
   )
 
-const shortcutOnAgent: DesktopShortcut = {
-  id: 'shortcut-1',
-  title: 'Мой агент',
-  icon: 'bot',
-  targetKind: 'agent',
-  targetId: 'agent-1',
-  order: 0,
-  createdAt: '2026-12-26T10:00:00.000Z',
-  updatedAt: '2026-12-26T10:00:00.000Z',
-}
-
 describe('SystemShell', () => {
-  beforeEach(() => {
-    vi.resetAllMocks()
-    mockedFetchShortcuts.mockResolvedValue([])
-    mockedFetchAgentTargets.mockResolvedValue([
-      { id: 'agent-1', name: 'Первый агент' },
-      { id: 'agent-2', name: 'Второй агент' },
-    ])
-    mockedCreateShortcut.mockResolvedValue(shortcutOnAgent)
-    mockedUpdateShortcut.mockResolvedValue(shortcutOnAgent)
-    mockedDeleteShortcut.mockResolvedValue(undefined)
-  })
-
-  it('запускается с пустой панелью задач и показывает системные приложения на рабочем столе', async () => {
+  it('показывает верхнюю панель, док приложений и не показывает ярлыки рабочего стола', () => {
     renderSystemShell()
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    const taskbar = screen.getByRole('navigation', { name: 'Панель задач' })
+    const topPanel = screen.getByRole('banner', { name: 'Системная панель' })
+    const startButton = within(topPanel).getByRole('button', { name: 'Пуск' })
+    expect(startButton).toHaveAttribute('title', 'Пуск')
+    expect(startButton).toHaveTextContent('')
     expect(
-      within(taskbar).queryByRole('button', { name: 'О системе' }),
+      within(topPanel).getByRole('group', { name: 'Таск-менеджер' }),
+    ).toBeInTheDocument()
+
+    const dock = screen.getByRole('navigation', { name: 'Приложения' })
+    const dockButtons = within(dock).getAllByRole('button')
+
+    expect(dockButtons.map((button) => button.getAttribute('title'))).toEqual([
+      'Настройки',
+      'О системе',
+    ])
+    expect(
+      screen.queryByRole('button', { name: 'Создать ярлык' }),
     ).not.toBeInTheDocument()
     expect(
-      await screen.findByRole('button', { name: 'Настройки' }),
-    ).toBeInTheDocument()
+      screen.queryByLabelText('Ярлыки рабочего стола'),
+    ).not.toBeInTheDocument()
   })
 
   it('ставит пункты меню из модулей в начале, а «О системе» — внизу', async () => {
     const user = userEvent.setup()
     renderSystemShell()
-
-    const desktopShortcuts = within(
-      screen.getByLabelText('Ярлыки рабочего стола'),
-    ).getAllByRole('button')
-
-    expect(desktopShortcuts.map((button) => button.title)).toEqual([
-      'Открыть: Настройки',
-      'Открыть: О системе',
-      'Создать ярлык',
-    ])
 
     await user.click(screen.getByRole('button', { name: 'Пуск' }))
     const menuItems = screen.getAllByRole('menuitem')
@@ -161,7 +112,7 @@ describe('SystemShell', () => {
     expect(menuItems.at(-1)).toHaveTextContent('О системе')
   })
 
-  it('запускает приложение из меню Пуск и следит за ним на панели задач', async () => {
+  it('запускает приложение из меню Пуск и следит за ним в доке', async () => {
     const user = userEvent.setup()
     renderSystemShell()
 
@@ -174,12 +125,9 @@ describe('SystemShell', () => {
       screen.getByRole('dialog', { name: 'Настройки' }),
     ).toBeInTheDocument()
 
-    const taskbar = screen.getByRole('navigation', { name: 'Панель задач' })
-    const settingsButton = within(taskbar).getByRole('button', {
-      name: 'Настройки',
-    })
-
+    const settingsButton = screen.getByRole('button', { name: 'Настройки' })
     expect(settingsButton).toHaveAttribute('aria-pressed', 'true')
+    expect(settingsButton).toHaveAttribute('data-running', 'true')
 
     await user.click(settingsButton)
     expect(
@@ -192,7 +140,7 @@ describe('SystemShell', () => {
     ).toBeInTheDocument()
   })
 
-  it('закрывает приложение и убирает его с панели задач', async () => {
+  it('закрывает приложение и убирает отметку запуска в доке', async () => {
     const user = userEvent.setup()
     renderSystemShell()
 
@@ -207,13 +155,12 @@ describe('SystemShell', () => {
     expect(
       screen.queryByRole('dialog', { name: 'Настройки' }),
     ).not.toBeInTheDocument()
-    const taskbar = screen.getByRole('navigation', { name: 'Панель задач' })
-    expect(
-      within(taskbar).queryByRole('button', { name: 'Настройки' }),
-    ).not.toBeInTheDocument()
+    const settingsButton = screen.getByRole('button', { name: 'Настройки' })
+    expect(settingsButton).toHaveAttribute('aria-pressed', 'false')
+    expect(settingsButton).toHaveAttribute('data-running', 'false')
   })
 
-  it('закрывает меню Пуск при выборе приложения на панели задач', async () => {
+  it('закрывает меню Пуск при нажатии на приложение в доке', async () => {
     const user = userEvent.setup()
     renderSystemShell()
 
@@ -224,8 +171,7 @@ describe('SystemShell', () => {
       screen.getByRole('menu', { name: 'Главное меню' }),
     ).toBeInTheDocument()
 
-    const taskbar = screen.getByRole('navigation', { name: 'Панель задач' })
-    await user.click(within(taskbar).getByRole('button', { name: 'О системе' }))
+    await user.click(screen.getByRole('button', { name: 'О системе' }))
 
     expect(
       screen.queryByRole('menu', { name: 'Главное меню' }),
@@ -272,39 +218,11 @@ describe('SystemShell', () => {
         expect.any(Error),
       )
       expect(
-        screen.getByRole('navigation', { name: 'Панель задач' }),
+        screen.getByRole('banner', { name: 'Системная панель' }),
       ).toBeInTheDocument()
     } finally {
       consoleError.mockRestore()
     }
-  })
-
-  it('открывает окно агента по ярлыку рабочего стола с его agentId', async () => {
-    mockedFetchShortcuts.mockResolvedValue([shortcutOnAgent])
-
-    const user = userEvent.setup()
-    renderSystemShell([
-      ...apps,
-      {
-        id: 'main-agent',
-        sourcePluginId: 'agents',
-        title: 'ИИ-Агент',
-        description: 'Диалог с агентом',
-        icon: TestIcon,
-        component: AgentTestApp,
-      },
-    ])
-
-    const shortcutButton = await screen.findByRole('button', {
-      name: 'Мой агент',
-    })
-
-    await user.click(shortcutButton)
-
-    expect(
-      screen.getByRole('dialog', { name: 'Мой агент' }),
-    ).toBeInTheDocument()
-    expect(screen.getByText('Агент: agent-1')).toBeInTheDocument()
   })
 
   it('передаёт приложениям openAgentWindow для открытия конкретного агента', async () => {
@@ -329,7 +247,7 @@ describe('SystemShell', () => {
       },
     ])
 
-    await user.click(await screen.findByRole('button', { name: 'Агенты' }))
+    await user.click(screen.getByRole('button', { name: 'Агенты' }))
     await user.click(screen.getByRole('button', { name: 'Открыть второго' }))
 
     expect(
@@ -338,7 +256,7 @@ describe('SystemShell', () => {
     expect(screen.getByText('Агент: agent-2')).toBeInTheDocument()
   })
 
-  it('открывает отдельное окно на каждый запрос нового диалога', async () => {
+  it('открывает отдельное окно на каждый запрос нового диалога', () => {
     renderSystemShell([
       ...apps,
       {
@@ -360,7 +278,7 @@ describe('SystemShell', () => {
     expect(screen.getAllByRole('dialog', { name: 'ИИ-Агент' })).toHaveLength(3)
   })
 
-  it('переиспользует окна агента, открытого диалога и повторного запроса нового диалога', async () => {
+  it('переиспользует окна агента, открытого диалога и повторного запроса нового диалога', () => {
     renderSystemShell([
       ...apps,
       {
@@ -397,7 +315,7 @@ describe('SystemShell', () => {
     expect(screen.getAllByRole('dialog', { name: 'ИИ-Агент' })).toHaveLength(3)
   })
 
-  it('открывает окно агента по событию openSystemApp с параметрами', async () => {
+  it('открывает окно агента по событию openSystemApp с параметрами', () => {
     renderSystemShell([
       ...apps,
       {
@@ -418,77 +336,63 @@ describe('SystemShell', () => {
     expect(screen.getByText('Агент: agent-2')).toBeInTheDocument()
   })
 
-  it('создаёт, изменяет и удаляет ярлык рабочего стола', async () => {
-    mockedFetchShortcuts
-      .mockResolvedValueOnce([])
-      .mockResolvedValue([shortcutOnAgent])
-
+  it('переключает окна приложения по нажатию на иконку дока', async () => {
     const user = userEvent.setup()
-    renderSystemShell()
+    renderSystemShell([
+      ...apps,
+      {
+        id: 'main-agent',
+        sourcePluginId: 'agents',
+        title: 'ИИ-Агент',
+        description: 'Диалог с агентом',
+        icon: TestIcon,
+        component: AgentTestApp,
+      },
+    ])
+
+    act(() => {
+      openSystemApp('main-agent', { agentId: 'agent-1' })
+      openSystemApp('main-agent', { agentId: 'agent-2' })
+    })
+
+    const firstDialog = screen
+      .getByText('Агент: agent-1')
+      .closest('[role="dialog"]')
+
+    const secondDialog = screen
+      .getByText('Агент: agent-2')
+      .closest('[role="dialog"]')
+
+    expect(secondDialog).toHaveAttribute('data-active', 'true')
+    expect(firstDialog).toHaveAttribute('data-active', 'false')
+
+    await user.click(screen.getByRole('button', { name: 'ИИ-Агент' }))
+
+    expect(firstDialog).toHaveAttribute('data-active', 'true')
+    expect(secondDialog).toHaveAttribute('data-active', 'false')
+  })
+
+  it('открывает окно таск-менеджера по клику на его счётчики в верхней панели', async () => {
+    const user = userEvent.setup()
+
+    renderSystemShell([
+      ...apps,
+      {
+        id: 'task-manager',
+        sourcePluginId: 'agents',
+        title: 'Таск-менеджер',
+        description: 'Активные задачи',
+        icon: TestIcon,
+        component: TestApp,
+      },
+    ])
 
     await user.click(
-      await screen.findByRole('button', { name: 'Создать ярлык' }),
+      screen.getByRole('button', { name: /Выполняется задач: 0/ }),
     )
 
-    const createDialog = screen.getByRole('dialog', { name: 'Новый ярлык' })
-    fireEvent.change(within(createDialog).getByLabelText('Название'), {
-      target: { value: 'Мой агент' },
-    })
-    await user.selectOptions(
-      within(createDialog).getByLabelText('Иконка'),
-      'bot',
-    )
-    await user.click(
-      within(createDialog).getByRole('button', { name: 'Агент' }),
-    )
-    await user.selectOptions(
-      within(createDialog).getByLabelText('Цель ярлыка'),
-      'agent-1',
-    )
-    await user.click(
-      within(createDialog).getByRole('button', { name: 'Создать ярлык' }),
-    )
-
-    await waitFor(() => {
-      expect(mockedCreateShortcut).toHaveBeenCalledWith({
-        title: 'Мой агент',
-        icon: 'bot',
-        targetKind: 'agent',
-        targetId: 'agent-1',
-      })
-    })
-
-    const shortcutButton = await screen.findByRole('button', {
-      name: 'Мой агент',
-    })
-
-    fireEvent.contextMenu(shortcutButton)
-    await user.click(screen.getByRole('menuitem', { name: 'Изменить' }))
-
-    const editDialog = screen.getByRole('dialog', { name: 'Изменить ярлык' })
-    fireEvent.change(within(editDialog).getByLabelText('Название'), {
-      target: { value: 'Обновлённый ярлык' },
-    })
-    await user.click(
-      within(editDialog).getByRole('button', { name: 'Сохранить' }),
-    )
-
-    await waitFor(() => {
-      expect(mockedUpdateShortcut).toHaveBeenCalledWith('shortcut-1', {
-        title: 'Обновлённый ярлык',
-        icon: 'bot',
-        targetKind: 'agent',
-        targetId: 'agent-1',
-      })
-    })
-
-    fireEvent.contextMenu(
-      await screen.findByRole('button', { name: 'Мой агент' }),
-    )
-    await user.click(screen.getByRole('menuitem', { name: 'Удалить' }))
-
-    await waitFor(() => {
-      expect(mockedDeleteShortcut).toHaveBeenCalledWith('shortcut-1')
-    })
+    expect(
+      screen.getByRole('dialog', { name: 'Таск-менеджер' }),
+    ).toBeInTheDocument()
   })
 })

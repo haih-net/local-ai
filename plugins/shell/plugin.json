@@ -3,6 +3,6 @@
   "id": "shell",
   "name": "Desktop shell",
   "version": "0.1.0",
-  "dependencies": ["ui-kit"],
+  "dependencies": ["ui-kit", "agents"],
   "front": "./front/index.ts"
 }

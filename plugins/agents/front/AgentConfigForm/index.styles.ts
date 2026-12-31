@@ -65,3 +65,9 @@ export const AgentConfigFormStyled = styled.form`
   gap: 0.75rem;
   min-width: 0;
 `
+
+/** Формирует блок полей, которые показываются над остальной формой. */
+export const AgentConfigFormLeadingStyled = styled.section`
+  display: grid;
+  gap: 0.55rem;
+`

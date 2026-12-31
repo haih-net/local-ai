@@ -1,8 +1,4 @@
-import type {
-  AgentConfigDocument,
-  AgentDialogSummary,
-  AgentSummary,
-} from '../api/contracts'
+import type { AgentDialogSummary, AgentSummary } from '../api/contracts'
 
 /** Режим формы агента: создание или редактирование. */
 export type AgentsAppFormMode = 'create' | 'edit'
@@ -50,11 +46,6 @@ export interface AgentsAppAgentDetailsProps {
   readonly onOpenConfig: (configId: string) => void
   readonly onEdit: (agentId: string) => void
   readonly onDelete: (agentId: string) => void
-  /** Сохраняет индивидуальные настройки агента; возвращает `true` при успехе. */
-  readonly onChangeSettings: (
-    agentId: string,
-    settings: AgentConfigDocument,
-  ) => Promise<boolean>
 }
 
 /** Свойства панели настроек выбранного агента. */
@@ -63,11 +54,6 @@ export interface AgentsAppAgentDetailsSettingsProps {
   readonly onOpenConfig: (configId: string) => void
   readonly onEdit: (agentId: string) => void
   readonly onDelete: (agentId: string) => void
-  /** Сохраняет индивидуальные настройки агента; возвращает `true` при успехе. */
-  readonly onChangeSettings: (
-    agentId: string,
-    settings: AgentConfigDocument,
-  ) => Promise<boolean>
   /** Закрывает панель настроек и возвращает карточку к диалогам. */
   readonly onCloseSettings: () => void
 }

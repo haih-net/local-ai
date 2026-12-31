@@ -1023,7 +1023,7 @@ describe('MainAgentApp', () => {
     expect(screen.getByText(/missing-agent/)).toBeInTheDocument()
   })
 
-  it('показывает простой онбординг, запоминает отказ и открывает расширенный мастер', async () => {
+  it('показывает простой онбординг, запоминает отказ и открывает форму агента', async () => {
     mockedFetchAgents.mockResolvedValue([])
     mockedCreateAgent.mockResolvedValue(mainAgent)
     mockedStream.mockImplementation(async () => undefined)
@@ -1060,9 +1060,9 @@ describe('MainAgentApp', () => {
     expect(await screen.findByText('Настройка агента')).toBeInTheDocument()
     expect(screen.getByLabelText('Имя агента')).toHaveValue('ИИ-Агент')
 
-    await user.click(screen.getByRole('button', { name: 'Далее' }))
-    expect(await screen.findByText('Выберите конфигурацию')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Далее' }))
+    expect(
+      await screen.findByRole('group', { name: 'Конфигурации' }),
+    ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Создать агента' }))
 
     await waitFor(() => {

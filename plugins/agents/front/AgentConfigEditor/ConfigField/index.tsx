@@ -1,7 +1,7 @@
 import type React from 'react'
 import type { ChangeEvent } from 'react'
 import { useCallback, useId } from 'react'
-import { useController } from 'react-hook-form'
+import { useController, useFormContext, useWatch } from 'react-hook-form'
 
 import { TriStateCheckbox } from '@local-ai/ui-kit'
 
@@ -72,12 +72,23 @@ export const AgentConfigEditorConfigField: React.FC<AgentConfigFieldProps> = ({
 }) => {
   const inputId = useId()
   const descriptionId = useId()
+  const { control } = useFormContext<AgentConfigFormValues>()
   const { field: controllerField, fieldState } = useController<
     AgentConfigFormValues,
     AgentConfigFieldFormName
   >({ name })
 
-  const value: AgentConfigFormFieldValue = controllerField.value
+  /**
+   * Значение читается напрямую из формы: `useController` подставляет
+   * `defaultValues`, когда поле очищено до `undefined`, и флажок с выбором
+   * «не задано» перестаёт менять значение.
+   */
+  const watchedValue = useWatch({ control, name })
+  const value: AgentConfigFormFieldValue =
+    typeof watchedValue === 'string' || typeof watchedValue === 'boolean'
+      ? watchedValue
+      : undefined
+
   const errorMessage = fieldState.error?.message
   const inheritedValue =
     defaults === undefined

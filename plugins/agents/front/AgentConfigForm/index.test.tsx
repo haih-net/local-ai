@@ -118,6 +118,7 @@ interface HarnessProps {
   readonly initial?: AgentConfigEditorValue['config']
   readonly mode: 'compact' | 'full'
   readonly isModeSwitchable?: boolean
+  readonly leadingFieldPaths?: readonly (readonly string[])[]
   readonly onChange?: (value: AgentConfigEditorValue) => void
   readonly onSubmit?: (value: AgentConfigEditorValue) => void
   readonly onCancel?: () => void
@@ -128,6 +129,7 @@ const Harness: React.FC<HarnessProps> = ({
   initial = {},
   mode: initialMode,
   isModeSwitchable = false,
+  leadingFieldPaths,
   onChange,
   onSubmit,
   onCancel,
@@ -141,6 +143,7 @@ const Harness: React.FC<HarnessProps> = ({
 
   return (
     <AgentConfigForm
+      leadingFieldPaths={leadingFieldPaths}
       mode={mode}
       onChange={onChange}
       onCancel={onCancel}
@@ -185,6 +188,41 @@ describe('AgentConfigForm', () => {
     expect(
       screen.queryByRole('button', { name: 'Расширенные настройки' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('показывает ведущие поля над компактной формой', () => {
+    render(
+      <Harness
+        leadingFieldPaths={[['instructions'], ['developer_instructions']]}
+        mode="compact"
+      />,
+    )
+
+    const instructions = screen.getByLabelText('Базовые инструкции')
+    const developer = screen.getByLabelText('Инструкции разработчика')
+    const compactTitle = screen.getByText('Контекст и инструменты')
+
+    expect(
+      instructions.compareDocumentPosition(developer) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      developer.compareDocumentPosition(compactTitle) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('не повторяет ведущие поля в полной форме', () => {
+    render(
+      <Harness
+        leadingFieldPaths={[['instructions'], ['developer_instructions']]}
+        mode="full"
+      />,
+    )
+
+    expect(screen.getAllByLabelText('Базовые инструкции')).toHaveLength(1)
+    expect(screen.getAllByLabelText('Инструкции разработчика')).toHaveLength(1)
+    expect(screen.getByLabelText('Веб-поиск')).toBeInTheDocument()
   })
 
   it('переключает режим кнопкой и сообщает выбранное значение поля', async () => {

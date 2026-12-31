@@ -23,7 +23,6 @@ export const AgentsAppAgentDetails: React.FC<AgentsAppAgentDetailsProps> = ({
   onOpenConfig,
   onEdit,
   onDelete,
-  onChangeSettings,
 }) => {
   const [showSettings, setShowSettings] = useState(false)
 
@@ -60,7 +59,6 @@ export const AgentsAppAgentDetails: React.FC<AgentsAppAgentDetailsProps> = ({
       {showSettings ? (
         <AgentsAppAgentDetailsSettings
           agent={agent}
-          onChangeSettings={onChangeSettings}
           onCloseSettings={handleCloseSettings}
           onDelete={onDelete}
           onEdit={onEdit}

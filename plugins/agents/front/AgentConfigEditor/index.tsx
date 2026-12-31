@@ -6,6 +6,7 @@ import { Controller, useFormContext, useWatch } from 'react-hook-form'
 import { useAgentConfigFormContext } from '../AgentConfigForm/context'
 import type { AgentConfigFormValues } from '../AgentConfigForm/interfaces'
 import {
+  configFieldKey,
   editorValueFromFormValues,
   fieldFormName,
   formValuesFromEditorValue,
@@ -39,6 +40,7 @@ export const AgentConfigEditor: React.FC<AgentConfigEditorProps> = ({
   basicGroupIds = ['model'],
   isFullForm = false,
   allowProviderCreate = true,
+  excludedFieldPaths = [],
 }) => {
   const form = useFormContext<AgentConfigFormValues>()
   const formContext = useAgentConfigFormContext()
@@ -46,13 +48,21 @@ export const AgentConfigEditor: React.FC<AgentConfigEditorProps> = ({
   const [error, setError] = useState<string>()
   const [showAdvanced, setShowAdvanced] = useState(false)
   const isFormMode = editorMode !== 'raw'
+  const excludedKeys = new Set(excludedFieldPaths.map(configFieldKey))
+  const visibleGroups = schema.groups.map((group) => ({
+    ...group,
+    fields: group.fields.filter(
+      (field) => !excludedKeys.has(configFieldKey(field.path)),
+    ),
+  }))
+
   const basicGroups = isFullForm
-    ? schema.groups
-    : schema.groups.filter((group) => basicGroupIds.includes(group.id))
+    ? visibleGroups
+    : visibleGroups.filter((group) => basicGroupIds.includes(group.id))
 
   const advancedGroups = isFullForm
     ? []
-    : schema.groups.filter((group) => !basicGroupIds.includes(group.id))
+    : visibleGroups.filter((group) => !basicGroupIds.includes(group.id))
 
   const isAdvancedVisible = isFullForm || showAdvanced
 

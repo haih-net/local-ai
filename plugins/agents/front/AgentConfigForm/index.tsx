@@ -10,16 +10,19 @@ import { AgentConfigFormContext } from './context'
 import { useAgentConfigForm } from './hooks/useAgentConfigForm'
 import type { AgentConfigFormProps } from './interfaces'
 import {
+  configFieldKey,
   fieldFormName,
   mergeConfigDocuments,
   quickFieldsOf,
   schemaDefaultsOf,
+  schemaFieldsByPaths,
 } from './model'
 import {
   AgentConfigFormActionsStyled,
   AgentConfigFormCompactStyled,
   AgentConfigFormDescriptionStyled,
   AgentConfigFormFieldsStyled,
+  AgentConfigFormLeadingStyled,
   AgentConfigFormModeButtonStyled,
   AgentConfigFormStyled,
   AgentConfigFormTitleStyled,
@@ -45,6 +48,7 @@ export const AgentConfigForm: React.FC<AgentConfigFormProps> = ({
   disabled = false,
   allowProviderCreate = true,
   issues,
+  leadingFieldPaths = [],
   mode,
   onModeChange,
 }) => {
@@ -65,7 +69,29 @@ export const AgentConfigForm: React.FC<AgentConfigFormProps> = ({
     [readBaseDocument, readValue, replaceValue],
   )
 
-  const quickFields = useMemo(() => quickFieldsOf(schema), [schema])
+  const leadingFields = useMemo(
+    () => schemaFieldsByPaths(schema, leadingFieldPaths),
+    [leadingFieldPaths, schema],
+  )
+
+  const leadingKeys = useMemo(
+    () => new Set(leadingFields.map((field) => configFieldKey(field.path))),
+    [leadingFields],
+  )
+
+  const leadingDefaults = useMemo(
+    () => mergeConfigDocuments(schemaDefaultsOf(leadingFields), defaults ?? {}),
+    [defaults, leadingFields],
+  )
+
+  const quickFields = useMemo(
+    () =>
+      quickFieldsOf(schema).filter(
+        (field) => !leadingKeys.has(configFieldKey(field.path)),
+      ),
+    [leadingKeys, schema],
+  )
+
   const quickDefaults = useMemo(
     () => mergeConfigDocuments(schemaDefaultsOf(quickFields), defaults ?? {}),
     [defaults, quickFields],
@@ -120,6 +146,21 @@ export const AgentConfigForm: React.FC<AgentConfigFormProps> = ({
           noValidate
           onSubmit={handleSubmit}
         >
+          {leadingFields.length === 0 ? null : (
+            <AgentConfigFormLeadingStyled>
+              {leadingFields.map((field) => (
+                <AgentConfigEditorConfigField
+                  allowProviderCreate={allowProviderCreate}
+                  defaults={leadingDefaults}
+                  defaultsLabel={defaultsLabel}
+                  disabled={disabled}
+                  field={field}
+                  key={field.path.join('.')}
+                  name={fieldFormName(field.path)}
+                />
+              ))}
+            </AgentConfigFormLeadingStyled>
+          )}
           {isCompact ? (
             <AgentConfigFormCompactStyled>
               <AgentConfigFormTitleStyled>
@@ -150,6 +191,7 @@ export const AgentConfigForm: React.FC<AgentConfigFormProps> = ({
               defaults={defaults}
               defaultsLabel={defaultsLabel}
               disabled={disabled}
+              excludedFieldPaths={leadingFieldPaths}
               isFullForm
               issues={issues}
               schema={schema}

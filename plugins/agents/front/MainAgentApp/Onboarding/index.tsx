@@ -5,8 +5,8 @@ import { useCallback, useRef, useState } from 'react'
 import { openSystemApp } from '@local-ai/plugin-contracts/front'
 import { Button } from '@local-ai/ui-kit'
 
+import { AgentForm } from '../../AgentForm'
 import { AgentQuickSettings } from '../../AgentQuickSettings'
-import { AgentWizard } from '../../AgentWizard'
 import { createDefaultAgent } from '../../api/defaultAgent'
 import type { AgentConfigDocument } from '../../api/contracts'
 import { GLOBAL_CONFIG_FOLDER } from '../../configFolder'
@@ -21,26 +21,26 @@ import {
   MainAgentAppOnboardingTitleStyled,
 } from './index.styles'
 
-/** Показывает онбординг первого агента и переход к расширенным настройкам. */
+/** Показывает онбординг первого агента и переход к его форме. */
 export const MainAgentAppOnboarding: React.FC<MainAgentOnboardingProps> = ({
   dismissed,
   onCreated,
   onDismiss,
 }) => {
-  const [isWizardOpen, setIsWizardOpen] = useState(false)
+  const [isFormOpen, setIsFormOpen] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
   const [error, setError] = useState<string>()
   const settingsRef = useRef<AgentConfigDocument>({})
 
-  /** Открывает пошаговый мастер расширенной настройки. */
-  const handleOpenWizard = useCallback((): void => {
-    setIsWizardOpen(true)
+  /** Открывает форму агента с полными настройками. */
+  const handleOpenForm = useCallback((): void => {
+    setIsFormOpen(true)
     setError(undefined)
   }, [])
 
-  /** Возвращает окно из мастера к онбордингу. */
-  const handleCancelWizard = useCallback((): void => {
-    setIsWizardOpen(false)
+  /** Возвращает окно из формы агента к онбордингу. */
+  const handleCancelForm = useCallback((): void => {
+    setIsFormOpen(false)
   }, [])
 
   /** Тихо запоминает изменённые главные настройки агента. */
@@ -72,13 +72,13 @@ export const MainAgentAppOnboarding: React.FC<MainAgentOnboardingProps> = ({
     openSystemApp('agents')
   }, [])
 
-  if (isWizardOpen) {
+  if (isFormOpen) {
     return (
-      <AgentWizard
+      <AgentForm
         defaultConfigScope="global"
         defaultName="ИИ-Агент"
         mode="create"
-        onCancel={handleCancelWizard}
+        onCancel={handleCancelForm}
         onSaved={onCreated}
         title="Настройка агента"
       />
@@ -119,7 +119,7 @@ export const MainAgentAppOnboarding: React.FC<MainAgentOnboardingProps> = ({
         >
           {dismissed ? 'Создать агента' : 'Да, создать'}
         </Button>
-        <Button isDisabled={isCreating} onPress={handleOpenWizard}>
+        <Button isDisabled={isCreating} onPress={handleOpenForm}>
           Расширенные настройки
         </Button>
         {dismissed ? (

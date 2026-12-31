@@ -8,12 +8,11 @@ import {
 } from '@local-ai/plugin-contracts/front'
 import { Button } from '@local-ai/ui-kit'
 
-import { AgentQuickSettings } from '../AgentQuickSettings'
-import { AgentWizard } from '../AgentWizard'
-import { deleteAgent, fetchAgents, updateAgent } from '../api/agents'
+import { AgentForm } from '../AgentForm'
+import { deleteAgent, fetchAgents } from '../api/agents'
 import { createClientId } from '../api/clientId'
 import { createDefaultAgent } from '../api/defaultAgent'
-import type { AgentConfigDocument, AgentSummary } from '../api/contracts'
+import type { AgentSummary } from '../api/contracts'
 import { AgentsAppAgentDetails } from './AgentDetails'
 import { AgentsAppAgentList } from './AgentList'
 import { AgentsAppConfirmDialog } from './ConfirmDialog'
@@ -45,7 +44,6 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
   const [deleteTarget, setDeleteTarget] = useState<AgentSummary>()
   const [isDeleting, setIsDeleting] = useState(false)
   const [isQuickCreating, setIsQuickCreating] = useState(false)
-  const quickSettingsRef = useRef<AgentConfigDocument>({})
   const requestRef = useRef(0)
   const mainRef = useRef<HTMLDivElement>(null)
 
@@ -167,21 +165,12 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
     [formMode, load, snackbar],
   )
 
-  /** Тихо запоминает изменённые главные настройки для быстрого создания. */
-  const handleQuickSettingsChange = useCallback(
-    (next: AgentConfigDocument): void => {
-      quickSettingsRef.current = next
-    },
-    [],
-  )
-
   /** Создаёт агента с готовой конфигурацией одним действием. */
   const handleQuickCreateDefault = useCallback((): void => {
     setIsQuickCreating(true)
     setActionError(undefined)
-    void createDefaultAgent(quickSettingsRef.current)
+    void createDefaultAgent()
       .then((agent) => {
-        quickSettingsRef.current = {}
         snackbar?.addMessage('Агент создан', { variant: 'success' })
         setActiveAgentId(agent.id)
         load()
@@ -195,30 +184,6 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
       })
       .finally(() => setIsQuickCreating(false))
   }, [load, snackbar])
-
-  /** Сохраняет индивидуальные настройки агента и сообщает об успехе. */
-  const handleChangeSettings = useCallback(
-    (agentId: string, settings: AgentConfigDocument): Promise<boolean> => {
-      setActionError(undefined)
-      return updateAgent(agentId, { settings })
-        .then(() => {
-          snackbar?.addMessage('Настройки агента сохранены', {
-            variant: 'success',
-          })
-          load()
-          return true
-        })
-        .catch((reason: unknown) => {
-          setActionError(
-            reason instanceof Error
-              ? reason.message
-              : 'Не удалось сохранить настройки агента',
-          )
-          return false
-        })
-    },
-    [load, snackbar],
-  )
 
   /** Открывает подтверждение удаления выбранного агента. */
   const handleRequestDelete = useCallback(
@@ -289,7 +254,7 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
           role="region"
         >
           {formMode === 'create' ? (
-            <AgentWizard
+            <AgentForm
               key="create"
               mode="create"
               onCancel={handleCancelForm}
@@ -297,7 +262,7 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
             />
           ) : null}
           {formMode === 'edit' && activeAgent !== undefined ? (
-            <AgentWizard
+            <AgentForm
               agent={activeAgent}
               key={`edit-${activeAgent.id}`}
               mode="edit"
@@ -315,7 +280,6 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
               <AgentsAppAgentDetails
                 agent={activeAgent}
                 dialogsState={dialogsState}
-                onChangeSettings={handleChangeSettings}
                 onDelete={handleRequestDelete}
                 onEdit={handleStartEdit}
                 onNewDialog={handleNewDialog}
@@ -337,11 +301,6 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
                   {actionError}
                 </AgentsAppErrorStyled>
               )}
-              <AgentQuickSettings
-                disabled={isQuickCreating}
-                onChange={handleQuickSettingsChange}
-                settings={quickSettingsRef.current}
-              />
               <AgentsAppEmptyActionsStyled>
                 <Button
                   isDisabled={isQuickCreating}
@@ -350,9 +309,7 @@ export const AgentsApp: React.FC<SystemAppComponentProps> = ({ params }) => {
                 >
                   Создать агента
                 </Button>
-                <Button onPress={handleStartCreate}>
-                  Расширенные настройки
-                </Button>
+                <Button onPress={handleStartCreate}>Настроить</Button>
               </AgentsAppEmptyActionsStyled>
             </>
           ) : null}

@@ -25,4 +25,6 @@ export interface AgentConfigEditorProps {
   readonly isFullForm?: boolean
   /** Разрешать добавление нового провайдера в документ. */
   readonly allowProviderCreate?: boolean
+  /** Пути полей, которые уже показаны выше формы и здесь не повторяются. */
+  readonly excludedFieldPaths?: readonly (readonly string[])[]
 }

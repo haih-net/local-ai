@@ -1,7 +1,7 @@
 import { styled } from '@linaria/react'
 
 /** Формирует карточку выбора существующей конфигурации. */
-export const AgentWizardConfigCardStyled = styled.button`
+export const AgentFormConfigCardStyled = styled.button`
   display: grid;
   gap: 0.2rem;
   padding: 0.65rem 0.75rem;
@@ -23,13 +23,13 @@ export const AgentWizardConfigCardStyled = styled.button`
 `
 
 /** Отображает название карточки конфигурации. */
-export const AgentWizardConfigCardNameStyled = styled.span`
+export const AgentFormConfigCardNameStyled = styled.span`
   font-size: 0.86rem;
   font-weight: 600;
 `
 
 /** Отображает краткую сводку провайдера и модели конфигурации. */
-export const AgentWizardConfigCardMetaStyled = styled.span`
+export const AgentFormConfigCardMetaStyled = styled.span`
   color: var(--local-ai-color-text-muted);
   font-size: 0.75rem;
 `

@@ -27,6 +27,26 @@ export function quickFieldsOf(
   )
 }
 
+/** Находит поля схемы по путям в порядке переданных путей. */
+export function schemaFieldsByPaths(
+  schema: AgentConfigSchema,
+  paths: readonly (readonly string[])[],
+): readonly AgentConfigFieldSchema[] {
+  const fields = schema.groups.flatMap((group) => group.fields)
+  const byKey = new Map(
+    fields.map((field) => [configFieldKey(field.path), field] as const),
+  )
+
+  const result: AgentConfigFieldSchema[] = []
+  for (const path of paths) {
+    const field = byKey.get(configFieldKey(path))
+    if (field !== undefined) {
+      result.push(field)
+    }
+  }
+  return result
+}
+
 /** Собирает значения по умолчанию для полей схемы. */
 export function schemaDefaultsOf(
   fields: readonly AgentConfigFieldSchema[],

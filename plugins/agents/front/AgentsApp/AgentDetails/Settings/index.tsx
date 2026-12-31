@@ -1,10 +1,8 @@
 import type React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 
 import { Button } from '@local-ai/ui-kit'
 
-import { AgentQuickSettings } from '../../../AgentQuickSettings'
-import type { AgentConfigDocument } from '../../../api/contracts'
 import type { AgentsAppAgentDetailsSettingsProps } from '../../interfaces'
 import {
   AgentsAppAgentDetailsActionsStyled,
@@ -14,33 +12,10 @@ import {
 } from '../index.styles'
 import { AgentsAppAgentDetailsSettingsStyled } from './index.styles'
 
-/** Показывает свойства, действия и главные настройки выбранного агента. */
+/** Показывает свойства и действия выбранного агента. */
 export const AgentsAppAgentDetailsSettings: React.FC<
   AgentsAppAgentDetailsSettingsProps
-> = ({
-  agent,
-  onOpenConfig,
-  onEdit,
-  onDelete,
-  onChangeSettings,
-  onCloseSettings,
-}) => {
-  const [isSaving, setIsSaving] = useState(false)
-
-  /** Сохраняет настройки агента и закрывает панель при успехе. */
-  const handleSettingsSubmit = useCallback(
-    (next: AgentConfigDocument): void => {
-      setIsSaving(true)
-      void onChangeSettings(agent.id, next).then((isSaved) => {
-        setIsSaving(false)
-        if (isSaved) {
-          onCloseSettings()
-        }
-      })
-    },
-    [agent.id, onChangeSettings, onCloseSettings],
-  )
-
+> = ({ agent, onOpenConfig, onEdit, onDelete }) => {
   /** Открывает форму редактирования выбранного агента. */
   const handleEdit = useCallback((): void => {
     onEdit(agent.id)
@@ -91,15 +66,6 @@ export const AgentsAppAgentDetailsSettings: React.FC<
             : `Заданы (${String(Object.keys(agent.settings ?? {}).length)})`}
         </AgentsAppAgentDetailsValueStyled>
       </AgentsAppAgentDetailsListStyled>
-      <AgentQuickSettings
-        configId={agent.configId}
-        disabled={isSaving}
-        isModeSwitchable
-        onCancel={onCloseSettings}
-        onSubmit={handleSettingsSubmit}
-        settings={agent.settings}
-        submitLabel="Сохранить"
-      />
     </AgentsAppAgentDetailsSettingsStyled>
   )
 }

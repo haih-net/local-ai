@@ -20,32 +20,29 @@ import type {
 import type { AgentConfigEditorValue } from '../../AgentConfigEditor/interfaces'
 import type { AgentConfigFormMode } from '../../AgentConfigForm/interfaces'
 import { parseConfigText } from '../../AgentConfigEditor/model'
-import type {
-  AgentWizardMode,
-  AgentWizardScope,
-  AgentWizardStep,
-} from '../interfaces'
+import type { AgentFormMode, AgentFormScope } from '../interfaces'
 
-interface UseAgentWizardOptions {
-  readonly mode: AgentWizardMode
+/** Параметры контроллера формы агента. */
+interface UseAgentFormOptions {
+  readonly mode: AgentFormMode
   readonly agent?: AgentSummary
   readonly defaultName?: string
-  readonly defaultConfigScope?: AgentWizardScope
+  readonly defaultConfigScope?: AgentFormScope
   readonly onSaved: (agent: AgentSummary) => void
 }
 
-export interface AgentWizardController {
+/** Состояние и действия формы агента: загрузка, конфигурация, сохранение. */
+export interface AgentFormController {
   readonly isLoading: boolean
   readonly loadError?: string
   readonly reload: () => void
-  readonly step: AgentWizardStep
   readonly schema?: AgentConfigSchema
   readonly configs: readonly AgentConfiguration[]
   readonly selectedConfigId?: string
   readonly selectedConfig?: AgentConfiguration
   readonly isCreatingConfig: boolean
   readonly name: string
-  readonly configScope: AgentWizardScope
+  readonly configScope: AgentFormScope
   readonly nameError?: string
   readonly configFolderError?: string
   readonly configName: string
@@ -74,8 +71,6 @@ export interface AgentWizardController {
   readonly handleConfigNameChange: (
     event: ChangeEvent<HTMLInputElement>,
   ) => void
-  readonly handleNext: () => void
-  readonly handleBack: () => void
 }
 
 /** Преобразует предзаполнение config.toml в значение редактора. */
@@ -106,17 +101,16 @@ function validateAgentName(rawName: string): string | undefined {
   return undefined
 }
 
-/** Управляет шагами, загрузкой и сохранением агента и его конфигурации. */
-export function useAgentWizard({
+/** Управляет загрузкой, конфигурацией и сохранением агента в одной форме. */
+export function useAgentForm({
   mode,
   agent,
   defaultName,
   defaultConfigScope = 'local',
   onSaved,
-}: UseAgentWizardOptions): AgentWizardController {
+}: UseAgentFormOptions): AgentFormController {
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string>()
-  const [step, setStep] = useState<AgentWizardStep>('agent')
   const [schema, setSchema] = useState<AgentConfigSchema>()
   const [settingsSchema, setSettingsSchema] = useState<AgentConfigSchema>()
   const [configs, setConfigs] = useState<readonly AgentConfiguration[]>([])
@@ -124,7 +118,7 @@ export function useAgentWizard({
   const [globalDraft, setGlobalDraft] = useState<AgentConfigDraft>()
   const [name, setName] = useState(agent?.name ?? defaultName ?? '')
   const [configScope, setConfigScope] =
-    useState<AgentWizardScope>(defaultConfigScope)
+    useState<AgentFormScope>(defaultConfigScope)
 
   const [selectedConfigId, setSelectedConfigId] = useState<string | undefined>(
     agent?.configId,
@@ -133,16 +127,18 @@ export function useAgentWizard({
   const [isCreatingConfig, setIsCreatingConfig] = useState(false)
   const [configName, setConfigName] = useState('Основная конфигурация')
   const editorValueRef = useRef<AgentConfigEditorValue | undefined>(undefined)
-  const settingsEditorValueRef = useRef<AgentConfigEditorValue>(
+  const [settingsInitialValue] = useState<AgentConfigEditorValue>(() =>
     settingsEditorValueFromDocument(agent?.settings ?? {}),
   )
+
+  const settingsEditorValueRef =
+    useRef<AgentConfigEditorValue>(settingsInitialValue)
 
   const [configFormMode, setConfigFormMode] =
     useState<AgentConfigFormMode>('compact')
 
-  const [settingsFormMode, setSettingsFormMode] = useState<AgentConfigFormMode>(
-    mode === 'edit' ? 'compact' : 'full',
-  )
+  const [settingsFormMode, setSettingsFormMode] =
+    useState<AgentConfigFormMode>('compact')
 
   const [configIssues, setConfigIssues] = useState<readonly string[]>([])
   const [configError, setConfigError] = useState<string>()
@@ -153,7 +149,7 @@ export function useAgentWizard({
 
   /** Возвращает предзаполнение редактора для выбранного расположения конфигурации. */
   const draftForScope = useCallback(
-    (scope: AgentWizardScope): AgentConfigDraft | undefined =>
+    (scope: AgentFormScope): AgentConfigDraft | undefined =>
       scope === 'global' ? globalDraft : defaultDraft,
     [defaultDraft, globalDraft],
   )
@@ -204,7 +200,7 @@ export function useAgentWizard({
         setLoadError(
           reason instanceof Error
             ? reason.message
-            : 'Не удалось загрузить данные мастера',
+            : 'Не удалось загрузить данные агента',
         )
       })
       .finally(() => setIsLoading(false))
@@ -269,7 +265,7 @@ export function useAgentWizard({
     setConfigError(undefined)
   }, [])
 
-  /** Открывает форму создания новой конфигурации из шага выбора. */
+  /** Открывает форму создания новой конфигурации. */
   const handleStartCreateConfig = useCallback((): void => {
     setIsCreatingConfig(true)
     setConfigName(
@@ -343,7 +339,7 @@ export function useAgentWizard({
     [],
   )
 
-  /** Создаёт новую конфигурацию и переводит мастера на подтверждение. */
+  /** Создаёт новую конфигурацию и выбирает её для агента. */
   const createConfiguration = useCallback(
     (value: AgentConfigEditorValue): void => {
       editorValueRef.current = value
@@ -377,7 +373,6 @@ export function useAgentWizard({
           setConfigs((current) => [...current, configuration])
           setSelectedConfigId(configuration.id)
           setIsCreatingConfig(false)
-          setStep('confirm')
         })
         .catch((reason: unknown) => {
           setConfigError(
@@ -391,12 +386,16 @@ export function useAgentWizard({
     [configFolderError, configName, configScope],
   )
 
-  /** Сохраняет агента с выбранной конфигурацией. */
+  /** Сохраняет агента с выбранной конфигурацией и индивидуальными настройками. */
   const saveAgent = useCallback(
     (value: AgentConfigEditorValue): void => {
       settingsEditorValueRef.current = value
       if (nameError !== undefined) {
         setShowValidation(true)
+        return
+      }
+      if (isCreatingConfig) {
+        setAgentError('Сначала создайте конфигурацию')
         return
       }
       if (selectedConfigId === undefined) {
@@ -444,58 +443,21 @@ export function useAgentWizard({
         })
         .finally(() => setIsSavingAgent(false))
     },
-    [agent, mode, nameError, onSaved, selectedConfigId, trimmedName],
+    [
+      agent,
+      isCreatingConfig,
+      mode,
+      nameError,
+      onSaved,
+      selectedConfigId,
+      trimmedName,
+    ],
   )
-
-  /** Переходит к следующему шагу или создаёт конфигурацию/агента. */
-  const handleNext = useCallback((): void => {
-    if (step === 'agent') {
-      if (nameError !== undefined) {
-        setShowValidation(true)
-        return
-      }
-      setShowValidation(false)
-      setStep('config')
-      return
-    }
-    if (step === 'config') {
-      if (isCreatingConfig) {
-        const current = editorValueRef.current
-        if (current !== undefined) {
-          createConfiguration(current)
-        }
-        return
-      }
-      if (selectedConfigId === undefined) {
-        setAgentError('Выберите конфигурацию агента')
-        return
-      }
-      setAgentError(undefined)
-      setStep('confirm')
-      return
-    }
-    saveAgent(settingsEditorValueRef.current)
-  }, [
-    createConfiguration,
-    isCreatingConfig,
-    nameError,
-    saveAgent,
-    selectedConfigId,
-    step,
-  ])
-
-  /** Возвращает мастера на предыдущий шаг. */
-  const handleBack = useCallback((): void => {
-    setAgentError(undefined)
-    setConfigError(undefined)
-    setStep((current) => (current === 'confirm' ? 'config' : 'agent'))
-  }, [])
 
   return {
     isLoading,
     ...(loadError === undefined ? {} : { loadError }),
     reload: load,
-    step,
     ...(schema === undefined ? {} : { schema }),
     ...(settingsSchema === undefined ? {} : { settingsSchema }),
     configs,
@@ -519,7 +481,7 @@ export function useAgentWizard({
     createConfiguration,
     configFormMode,
     onConfigFormModeChange,
-    settingsEditorValue: settingsEditorValueRef.current,
+    settingsEditorValue: settingsInitialValue,
     setSettingsEditorValue,
     saveAgent,
     settingsFormMode,
@@ -531,7 +493,5 @@ export function useAgentWizard({
     handleStartCreateConfig,
     handleCancelCreateConfig,
     handleConfigNameChange,
-    handleNext,
-    handleBack,
   }
 }

@@ -225,6 +225,15 @@ export const НедоступнаДляРедактирования: StoryObj<ty
   },
 }
 
+/** Поля личных инструкций вынесены над компактной формой и не повторяются в полной. */
+export const ЛичныеИнструкцииНадФормой: StoryObj<typeof meta> = {
+  args: {
+    leadingFieldPaths: [['instructions']],
+    mode: 'compact',
+    value: fullValue,
+  },
+}
+
 /** Сценарий: переключение режима, сохранение и отмена со сбросом формы. */
 export const СценарийСохранения: StoryObj<typeof meta> = {
   render: () => <AgentConfigFormPlayground />,

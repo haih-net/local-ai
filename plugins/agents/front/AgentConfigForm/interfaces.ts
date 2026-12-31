@@ -67,6 +67,8 @@ export interface AgentConfigFormProps {
   readonly disabled?: boolean
   readonly allowProviderCreate?: boolean
   readonly issues?: readonly string[]
+  /** Пути полей, которые показываются первыми и исключаются из остальной формы. */
+  readonly leadingFieldPaths?: readonly (readonly string[])[]
   /** Текущий режим формы: компактный или полный. */
   readonly mode: AgentConfigFormMode
   /** Вызывается при переключении режима; без обработчика кнопка не показывается. */

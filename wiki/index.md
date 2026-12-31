@@ -13,3 +13,4 @@
 - [Адаптер core-codex и профили агентов](architecture/core-codex.md)
 - [Задачи, адаптеры и провайдеры агентов](architecture/agents.md)
 - [Устойчивость ядра](architecture/core-resilience.md)
+- [Картинки: хранение, раздача и ресайз](architecture/images.md)

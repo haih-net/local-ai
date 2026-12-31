@@ -13,8 +13,18 @@ import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import katexStyles from 'katex/dist/katex.min.css?url'
 
+import { getResizedImagePath } from '../../helpers/getResizedImagePath'
+import type { ImageSize } from '../../helpers/interfaces'
 import { MarkdownStyled } from './index.styles'
 import type { MarkdownProps } from './interfaces'
+
+const IMAGE_SIZES: readonly ImageSize[] = [
+  'thumb',
+  'small',
+  'middle',
+  'big',
+  'origin',
+]
 
 /** Пропускает телефонные и почтовые ссылки, которые отсекает стандартный фильтр. */
 const urlTransform: UrlTransform = (url) => {
@@ -50,9 +60,43 @@ const renderLink = ({
   )
 }
 
+/** Читает размер копии картинки из параметра `size`, иначе берёт средний. */
+const resolveImageSize = (size: string | null): ImageSize =>
+  IMAGE_SIZES.find((value) => value === size) ?? 'middle'
+
+/**
+ * Отдаёт сохранённые картинки уменьшенными копиями, а внешние адреса — как есть.
+ * Размер копии задаётся параметром `?size=` в адресе картинки.
+ */
+const renderImage = ({
+  node: _node,
+  src,
+  alt,
+  title,
+  ...props
+}: ComponentProps<'img'> & ExtraProps) => {
+  if (src === undefined) {
+    return null
+  }
+
+  const [path, query] = src.split('?')
+  const size = resolveImageSize(new URLSearchParams(query).get('size'))
+
+  return (
+    <img
+      {...props}
+      src={getResizedImagePath(path ?? src, size)}
+      alt={alt ?? ''}
+      title={title}
+      loading="lazy"
+    />
+  )
+}
+
 /** Заменяет теги Markdown элементами интерфейса. */
 const markdownComponents: Components = {
   a: renderLink,
+  img: renderImage,
 }
 
 /** Отображает текст как документ Markdown: разметку, таблицы, код и формулы. */

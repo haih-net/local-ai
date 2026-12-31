@@ -83,6 +83,38 @@ describe('Markdown', () => {
     )
   })
 
+  it('заменяет сохранённую картинку адресом уменьшенной копии', () => {
+    render(
+      <Markdown>{'![Кот](/images/generated/2026/12/31/cat.png)'}</Markdown>,
+    )
+
+    const image = screen.getByRole('img', { name: 'Кот' })
+    expect(image).toHaveAttribute(
+      'src',
+      '/images/resized/middle/2026/12/31/cat.png',
+    )
+    expect(image).toHaveAttribute('loading', 'lazy')
+  })
+
+  it('учитывает запрошенный размер копии и не трогает внешние картинки', () => {
+    render(
+      <Markdown>
+        {
+          '![Крупно](/images/generated/2026/12/31/cat.png?size=big) ![Лого](https://example.com/logo.png)'
+        }
+      </Markdown>,
+    )
+
+    expect(screen.getByRole('img', { name: 'Крупно' })).toHaveAttribute(
+      'src',
+      '/images/resized/big/2026/12/31/cat.png',
+    )
+    expect(screen.getByRole('img', { name: 'Лого' })).toHaveAttribute(
+      'src',
+      'https://example.com/logo.png',
+    )
+  })
+
   it('рендерит HTML-разметку из ответа', () => {
     render(<Markdown>{'<span data-id="1">метка</span>'}</Markdown>)
 

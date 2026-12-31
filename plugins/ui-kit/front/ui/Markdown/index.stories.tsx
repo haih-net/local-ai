@@ -65,3 +65,10 @@ export const Empty: Story = {
     children: null,
   },
 }
+
+/** Кейс картинки из генерации: адрес заменяется копией среднего размера. */
+export const Image: Story = {
+  args: {
+    children: '![Кот в снегу](/images/generated/2026/12/31/cat.png)',
+  },
+}

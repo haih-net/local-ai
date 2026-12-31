@@ -34,6 +34,7 @@ import {
   createAgentMessageStreamHandler,
 } from './agentMessageApi'
 import { getDatabase, migrateDatabase } from './database'
+import { createImagesMiddleware } from './images/createImagesMiddleware'
 import { createCoreSchema } from './schema'
 import { ServerPluginRuntime } from './ServerPluginRuntime'
 
@@ -244,6 +245,7 @@ export const createCoreServer = async (
   app.get('/health', (_request, response) => {
     response.json({ status: 'ok' })
   })
+  app.use('/images', createImagesMiddleware({ rootDirectory }))
   app.use(graphqlPath, express.json(), expressMiddleware(apollo))
   app.post(
     '/agents/stream',

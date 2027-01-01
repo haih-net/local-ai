@@ -1,4 +1,5 @@
 import type React from 'react'
+import { memo, useMemo } from 'react'
 
 import { Markdown } from '@local-ai/ui-kit'
 
@@ -19,10 +20,13 @@ import {
 } from './index.styles'
 
 /** Отображает один обмен с агентом: реплику, шаги выполнения и потоковый ответ. */
-export const MainAgentTurnView: React.FC<MainAgentTurnViewProps> = ({
+const MainAgentTurnViewComponent: React.FC<MainAgentTurnViewProps> = ({
   turn,
 }) => {
-  const responseText = turn.messages.map((message) => message.text).join('\n\n')
+  const responseText = useMemo(
+    () => turn.messages.map((message) => message.text).join('\n\n'),
+    [turn.messages],
+  )
 
   return (
     <MainAgentTurnViewStyled>
@@ -83,3 +87,13 @@ export const MainAgentTurnView: React.FC<MainAgentTurnViewProps> = ({
     </MainAgentTurnViewStyled>
   )
 }
+
+/**
+ * Отображает один обмен с агентом: реплику, шаги выполнения и потоковый ответ.
+ * Ход, который не изменился, не перерисовывается: в потоке ответа на каждый
+ * чанк меняется только активный ход, а разбор Markdown — самая дорогая
+ * операция кадра.
+ */
+export const MainAgentTurnView = memo(MainAgentTurnViewComponent)
+
+MainAgentTurnView.displayName = 'MainAgentTurnView'

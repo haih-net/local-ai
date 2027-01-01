@@ -164,19 +164,25 @@ describe('AgentQuickSettings', () => {
     const shell = await screen.findByLabelText('Командная оболочка')
 
     await user.click(shell)
-    expect(onChange).toHaveBeenLastCalledWith({
-      features: { shell_tool: true },
+    await waitFor(() => {
+      expect(onChange).toHaveBeenLastCalledWith({
+        features: { shell_tool: true },
+      })
     })
     expect(shell).toBeChecked()
 
     await user.click(shell)
-    expect(onChange).toHaveBeenLastCalledWith({
-      features: { shell_tool: false },
+    await waitFor(() => {
+      expect(onChange).toHaveBeenLastCalledWith({
+        features: { shell_tool: false },
+      })
     })
     expect(shell).not.toBeChecked()
 
     await user.click(shell)
-    expect(onChange).toHaveBeenLastCalledWith({})
+    await waitFor(() => {
+      expect(onChange).toHaveBeenLastCalledWith({})
+    })
     expect(shell).not.toBeChecked()
   })
 
@@ -244,8 +250,10 @@ describe('AgentQuickSettings', () => {
     const shell = await screen.findByLabelText('Командная оболочка')
     await user.click(shell)
 
-    expect(onChange).toHaveBeenLastCalledWith({
-      features: { shell_tool: true },
+    await waitFor(() => {
+      expect(onChange).toHaveBeenLastCalledWith({
+        features: { shell_tool: true },
+      })
     })
     expect(onSubmit).not.toHaveBeenCalled()
 

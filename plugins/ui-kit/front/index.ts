@@ -24,8 +24,6 @@ export type {
 } from './ui/ExpandableText/interfaces'
 export { DesktopShortcut } from './ui/DesktopShortcut'
 export { Markdown } from './ui/Markdown'
-export { MarkdownEditor } from './ui/Markdown/Editor'
-export type { MarkdownEditorProps } from './ui/Markdown/Editor/interfaces'
 export type { MarkdownProps } from './ui/Markdown/interfaces'
 export { getResizedImagePath } from './helpers/getResizedImagePath'
 export type { ImageSize } from './helpers/interfaces'

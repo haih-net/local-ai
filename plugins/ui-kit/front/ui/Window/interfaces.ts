@@ -31,6 +31,20 @@ export interface WindowProps {
   zIndex?: number
 }
 
+/** Геометрия окна, которую жест показывает на элементе до фиксации в состоянии. */
+export interface WindowGeometry {
+  position: WindowPosition
+  size?: WindowSize
+}
+
+/** Прямая запись геометрии в элемент окна во время жеста. */
+export interface WindowGeometryPreview {
+  /** Показывает промежуточную геометрию, не обновляя состояние окна. */
+  show: (geometry: WindowGeometry) => void
+  /** Возвращает элементу геометрию из пропсов окна. */
+  restore: () => void
+}
+
 /** Направление, за которое пользователь изменяет размер окна. */
 export type ResizeDirection = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw'
 
@@ -39,11 +53,13 @@ export interface UseWindowDragOptions {
   disabled: boolean
   onMove?: (position: WindowPosition) => void
   position: WindowPosition
+  preview?: WindowGeometryPreview
 }
 
 /** Свойства области заголовка, которая запускает перетаскивание окна. */
 export interface WindowDragAria {
   dragAreaProps: {
+    onPointerCancel: (event: ReactPointerEvent<HTMLDivElement>) => void
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void
     onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void
     onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void
@@ -56,6 +72,7 @@ export interface UseWindowResizeOptions {
   onMove?: (position: WindowPosition) => void
   onResize?: (size: WindowSize) => void
   position: WindowPosition
+  preview?: WindowGeometryPreview
   rootRef: { current: HTMLElement | null }
   size?: WindowSize
 }

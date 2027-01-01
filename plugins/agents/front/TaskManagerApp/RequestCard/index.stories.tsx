@@ -1,15 +1,24 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
+import { AgentActivityActionsContext } from '../../ActivityProvider/actionsContext'
 import { AgentActivityContext } from '../../ActivityProvider/context'
-import type { AgentActivityContextValue } from '../../ActivityProvider/interfaces'
+import type {
+  AgentActivityActionsValue,
+  AgentActivityContextValue,
+} from '../../ActivityProvider/interfaces'
 import type { ActivityRequest, ActivityTurn } from '../../activity/interfaces'
 import { TaskManagerRequestCard } from '.'
 
+/** Действия карточки: в story они ничего не меняют. */
+const activityActions: AgentActivityActionsValue = {
+  applyTaskSnapshot: () => undefined,
+}
+
 /** Контекст живого потока с пустыми действиями: story показывает только снимок карточки. */
 const activityContext: AgentActivityContextValue = {
+  ...activityActions,
   requests: [],
   connectionStatus: 'connected',
-  applyTaskSnapshot: () => undefined,
 }
 
 /** Создаёт ход задачи с сообщением агента для story карточки. */
@@ -91,9 +100,11 @@ const meta = {
   component: TaskManagerRequestCard,
   decorators: [
     (Story) => (
-      <AgentActivityContext.Provider value={activityContext}>
-        <Story />
-      </AgentActivityContext.Provider>
+      <AgentActivityActionsContext.Provider value={activityActions}>
+        <AgentActivityContext.Provider value={activityContext}>
+          <Story />
+        </AgentActivityContext.Provider>
+      </AgentActivityActionsContext.Provider>
     ),
   ],
   args: {

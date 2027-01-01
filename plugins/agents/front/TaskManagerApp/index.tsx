@@ -53,12 +53,20 @@ export const TaskManagerApp: React.FC = () => {
     [agents],
   )
 
-  const activeRequests = sortedRequests.filter((request) =>
-    isActiveActivityStatus(request.status),
+  const activeRequests = useMemo(
+    () =>
+      sortedRequests.filter((request) =>
+        isActiveActivityStatus(request.status),
+      ),
+    [sortedRequests],
   )
 
-  const finishedRequests = sortedRequests.filter(
-    (request) => !isActiveActivityStatus(request.status),
+  const finishedRequests = useMemo(
+    () =>
+      sortedRequests.filter(
+        (request) => !isActiveActivityStatus(request.status),
+      ),
+    [sortedRequests],
   )
 
   const connectionLost = connectionStatus === 'disconnected'

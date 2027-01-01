@@ -12,14 +12,27 @@ const BOTTOM_TOLERANCE_PX = 1
 /** Длительность плавной прокрутки переписки вниз по кнопке. */
 const SCROLL_DURATION_MS = 300
 
-/** Проверяет, что содержимое переписки не помещается целиком и есть что прокручивать. */
-const hasScroll = (container: HTMLElement): boolean =>
-  container.scrollHeight - container.clientHeight > BOTTOM_TOLERANCE_PX
+/** Положение переписки: прокручена ли до конца и есть ли что прокручивать. */
+interface ScrollPosition {
+  readonly atBottom: boolean
+  readonly hasScroll: boolean
+}
 
-/** Проверяет, что переписка прокручена до конца, с допуском на дробные пиксели. */
-const isAtBottom = (container: HTMLElement): boolean =>
-  container.scrollHeight - container.scrollTop - container.clientHeight <=
-  BOTTOM_TOLERANCE_PX
+/**
+ * Снимает положение прокрутки одним замером геометрии.
+ * Чтение размеров элемента синхронизирует layout, поэтому несколько
+ * независимых проверок подряд дороже одного общего замера.
+ */
+const readScrollPosition = (container: HTMLElement): ScrollPosition => {
+  const scrollHeight = container.scrollHeight
+  const visibleHeight = container.clientHeight
+  const bottomGap = scrollHeight - visibleHeight
+
+  return {
+    atBottom: bottomGap - container.scrollTop <= BOTTOM_TOLERANCE_PX,
+    hasScroll: bottomGap > BOTTOM_TOLERANCE_PX,
+  }
+}
 
 /** Сглаживает прогресс плавной прокрутки: разгон в начале, торможение в конце. */
 const easeInOutCubic = (progress: number): number =>
@@ -96,7 +109,7 @@ export const useChatAutoScroll = ({
     dispatch({
       type: 'measure',
       atBottom: true,
-      hasScroll: hasScroll(container),
+      hasScroll: readScrollPosition(container).hasScroll,
     })
   }, [])
 
@@ -110,8 +123,7 @@ export const useChatAutoScroll = ({
 
     dispatch({
       type: 'measure',
-      atBottom: isAtBottom(container),
-      hasScroll: hasScroll(container),
+      ...readScrollPosition(container),
     })
   }, [])
 
@@ -146,8 +158,7 @@ export const useChatAutoScroll = ({
 
     dispatch({
       type: 'userScroll',
-      atBottom: isAtBottom(container),
-      hasScroll: hasScroll(container),
+      ...readScrollPosition(container),
     })
   }, [])
 
@@ -178,7 +189,7 @@ export const useChatAutoScroll = ({
         dispatch({
           type: 'userScroll',
           atBottom: true,
-          hasScroll: hasScroll(container),
+          hasScroll: readScrollPosition(container).hasScroll,
         })
       },
     )

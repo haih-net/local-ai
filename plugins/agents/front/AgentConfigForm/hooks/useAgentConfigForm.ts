@@ -17,6 +17,9 @@ import {
 } from '../model'
 import { buildAgentConfigFormSchema } from '../schema'
 
+/** Задержка перед сборкой значения редактора из изменившихся полей формы. */
+const CHANGE_DEBOUNCE_MS = 300
+
 /** Параметры хука формы настроек агента. */
 export interface UseAgentConfigFormOptions {
   /** Схема настроек, по которой строятся значения и проверка yup. */
@@ -100,12 +103,22 @@ export function useAgentConfigForm({
     }
   }, [form, value])
 
-  /** Передаёт изменения значения наружу без подписки родителя на поля. */
+  /**
+   * Передаёт изменения значения наружу без подписки родителя на поля.
+   * В режиме TOML сборка идёт с задержкой: иначе на каждый символ заново
+   * разбирается весь текст. В обычном режиме значение отдаётся сразу — по нему
+   * интерфейс замечает изменения и предлагает сохранить настройки.
+   */
   useEffect(() => {
     if (onChange === undefined) {
       return undefined
     }
-    const subscription = form.watch(() => {
+
+    let timer: number | undefined
+
+    /** Собирает значение редактора из текущих значений формы и отдаёт его наружу. */
+    const emitChange = (): void => {
+      timer = undefined
       onChangeRef.current?.(
         editorValueFromFormValues(
           schemaRef.current,
@@ -113,9 +126,32 @@ export function useAgentConfigForm({
           baseRef.current,
         ),
       )
+    }
+
+    const subscription = form.watch(() => {
+      if (form.getValues('mode') !== 'raw') {
+        if (timer !== undefined) {
+          window.clearTimeout(timer)
+          timer = undefined
+        }
+        emitChange()
+        return
+      }
+
+      if (timer !== undefined) {
+        window.clearTimeout(timer)
+      }
+      timer = window.setTimeout(emitChange, CHANGE_DEBOUNCE_MS)
     })
 
-    return () => subscription.unsubscribe()
+    return () => {
+      subscription.unsubscribe()
+
+      if (timer !== undefined) {
+        window.clearTimeout(timer)
+        emitChange()
+      }
+    }
   }, [form, onChange])
 
   /** Валидирует форму и передаёт значение редактора в обработчик. */

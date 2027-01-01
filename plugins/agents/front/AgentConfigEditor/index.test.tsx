@@ -18,6 +18,23 @@ vi.mock('../api/models', () => ({
 
 const mockedFetchProviderModels = vi.mocked(fetchProviderModels)
 
+/**
+ * Дожидается, пока форма отдаст значение редактора, удовлетворяющее проверке.
+ * Значение собирается с задержкой после последнего изменения полей.
+ */
+const waitForEditorValue = async (
+  onChange: ReturnType<typeof vi.fn>,
+  check: (value: AgentConfigEditorValue) => void,
+): Promise<void> => {
+  await waitFor(() => {
+    const value = onChange.mock.calls.at(-1)?.[0] as
+      AgentConfigEditorValue | undefined
+
+    expect(value).toBeDefined()
+    check(value as AgentConfigEditorValue)
+  })
+}
+
 const schema: AgentConfigSchema = {
   groups: [
     {
@@ -264,12 +281,9 @@ describe('AgentConfigEditor', () => {
 
     await user.click(screen.getByRole('option', { name: /GPT-5\.1/ }))
 
-    await waitFor(() => {
-      expect(onChange).toHaveBeenCalled()
+    await waitForEditorValue(onChange, (value) => {
+      expect(value.config).toMatchObject({ model: 'gpt-5.1' })
     })
-    expect(
-      (onChange.mock.calls.at(-1)?.[0] as AgentConfigEditorValue).config,
-    ).toMatchObject({ model: 'gpt-5.1' })
   })
 
   it('меняет расширенные значения и сохраняет неизвестные ключи', async () => {
@@ -301,19 +315,17 @@ describe('AgentConfigEditor', () => {
     const listInput = screen.getByLabelText('Доступные для записи каталоги')
     fireEvent.change(listInput, { target: { value: '/tmp\n/var/tmp' } })
 
-    await waitFor(() => {
-      expect(onChange).toHaveBeenCalled()
-    })
-    const lastValue = onChange.mock.calls.at(-1)?.[0] as AgentConfigEditorValue
-    expect(lastValue.mode).toBe('form')
-    expect(lastValue.config).toMatchObject({
-      model_provider: 'polza',
-      model: 'gpt-5',
-      parallel_tasks: 4,
-      web_search: 'live',
-      approval_policy: 'on-request',
-      unknown_key: 'keep-me',
-      sandbox_workspace_write: { writable_roots: ['/tmp', '/var/tmp'] },
+    await waitForEditorValue(onChange, (lastValue) => {
+      expect(lastValue.mode).toBe('form')
+      expect(lastValue.config).toMatchObject({
+        model_provider: 'polza',
+        model: 'gpt-5',
+        parallel_tasks: 4,
+        web_search: 'live',
+        approval_policy: 'on-request',
+        unknown_key: 'keep-me',
+        sandbox_workspace_write: { writable_roots: ['/tmp', '/var/tmp'] },
+      })
     })
   })
 
@@ -337,12 +349,12 @@ describe('AgentConfigEditor', () => {
     await user.clear(rawTextarea)
     await user.type(rawTextarea, '# комментарий{enter}model = "local-model"')
     expect(rawTextarea).toHaveValue('# комментарий\nmodel = "local-model"')
-    expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({
+    await waitForEditorValue(onChange, (value) => {
+      expect(value).toMatchObject({
         mode: 'raw',
         configText: '# комментарий\nmodel = "local-model"',
-      }),
-    )
+      })
+    })
   })
 
   it('возвращает форму из сырого TOML и показывает ошибку синтаксиса', async () => {
@@ -363,12 +375,12 @@ describe('AgentConfigEditor', () => {
     expect(screen.getByRole('combobox', { name: 'Модель' })).toHaveValue(
       'GPT-5',
     )
-    expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({
+    await waitForEditorValue(onChange, (value) => {
+      expect(value).toMatchObject({
         mode: 'form',
         config: expect.objectContaining({ model: 'gpt-5' }),
-      }),
-    )
+      })
+    })
 
     await user.click(screen.getByRole('button', { name: 'Сырой TOML' }))
     const rawTextarea = screen.getByLabelText('Сырой TOML')
@@ -408,22 +420,20 @@ describe('AgentConfigEditor', () => {
     )
 
     expect(screen.getByLabelText('Провайдер')).toHaveValue('polza')
-    expect(
-      (onChange.mock.calls.at(-1)?.[0] as AgentConfigEditorValue).config,
-    ).toMatchObject({
-      model_provider: 'polza',
-      model_providers: {
-        polza: {
-          name: 'Polza.ai',
-          base_url: 'https://polza.ai/api/v1/',
-          env_key: 'POLZA_API_KEY',
-          wire_api: 'responses',
+    await waitForEditorValue(onChange, (value) => {
+      expect(value.config).toMatchObject({
+        model_provider: 'polza',
+        model_providers: {
+          polza: {
+            name: 'Polza.ai',
+            base_url: 'https://polza.ai/api/v1/',
+            env_key: 'POLZA_API_KEY',
+            wire_api: 'responses',
+          },
         },
-      },
+      })
+      expect(value.config.model).toBeUndefined()
     })
-    expect(
-      (onChange.mock.calls.at(-1)?.[0] as AgentConfigEditorValue).config.model,
-    ).toBeUndefined()
   })
 
   it('выбирает существующего провайдера и сбрасывает модель', async () => {
@@ -445,12 +455,10 @@ describe('AgentConfigEditor', () => {
 
     await user.selectOptions(screen.getByLabelText('Провайдер'), 'local')
 
-    expect(
-      (onChange.mock.calls.at(-1)?.[0] as AgentConfigEditorValue).config,
-    ).toMatchObject({ model_provider: 'local' })
-    expect(
-      (onChange.mock.calls.at(-1)?.[0] as AgentConfigEditorValue).config.model,
-    ).toBeUndefined()
+    await waitForEditorValue(onChange, (value) => {
+      expect(value.config).toMatchObject({ model_provider: 'local' })
+      expect(value.config.model).toBeUndefined()
+    })
   })
 
   it('добавляет провайдера из пресета коллекции и удаляет его', async () => {
@@ -468,16 +476,16 @@ describe('AgentConfigEditor', () => {
       'polza',
     )
     expect(screen.getByLabelText('Название')).toHaveValue('Polza.ai')
-    expect(
-      (onChange.mock.calls.at(-1)?.[0] as AgentConfigEditorValue).config,
-    ).toMatchObject({
-      model_providers: { polza: { name: 'Polza.ai' } },
+    await waitForEditorValue(onChange, (value) => {
+      expect(value.config).toMatchObject({
+        model_providers: { polza: { name: 'Polza.ai' } },
+      })
     })
 
     await user.click(screen.getByRole('button', { name: 'Удалить' }))
-    expect(
-      (onChange.mock.calls.at(-1)?.[0] as AgentConfigEditorValue).config,
-    ).toEqual({})
+    await waitForEditorValue(onChange, (value) => {
+      expect(value.config).toEqual({})
+    })
   })
 
   it('добавляет запись массива скилов и заполняет её поля', async () => {
@@ -501,11 +509,12 @@ describe('AgentConfigEditor', () => {
     )
     await user.click(screen.getByLabelText('Включён'))
 
-    const lastValue = onChange.mock.calls.at(-1)?.[0] as AgentConfigEditorValue
-    expect(lastValue.config).toMatchObject({
-      skills: {
-        config: [{ path: '/skills/demo/SKILL.md', enabled: true }],
-      },
+    await waitForEditorValue(onChange, (lastValue) => {
+      expect(lastValue.config).toMatchObject({
+        skills: {
+          config: [{ path: '/skills/demo/SKILL.md', enabled: true }],
+        },
+      })
     })
   })
 

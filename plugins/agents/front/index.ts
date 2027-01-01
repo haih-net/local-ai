@@ -72,7 +72,7 @@ export { ModelRequestsApp } from './ModelRequestsApp'
 export { TaskManagerApp } from './TaskManagerApp'
 export { TaskManagerStatus } from './TaskManagerStatus'
 export type { TaskManagerStatusProps } from './TaskManagerStatus/interfaces'
-export { useAgentActivity } from './useAgentActivity'
+export { useAgentActivity, useAgentActivityActions } from './useAgentActivity'
 export { useSnackbar } from './useSnackbar'
 
 export default agentsPlugin

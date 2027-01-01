@@ -16,13 +16,14 @@ export const TaskManagerStatus: React.FC<TaskManagerStatusProps> = ({
   const hasActivityProvider = activity !== undefined
   const { agents } = useAgentDirectory(hasActivityProvider)
   const requests = activity?.requests ?? EMPTY_ACTIVITY_SNAPSHOT.requests
+  const agentNames = useMemo(
+    () => new Map(agents.map((agent) => [agent.id, agent.name])),
+    [agents],
+  )
+
   const summary = useMemo(
-    () =>
-      summarizeTaskManagerActivity(
-        requests,
-        new Map(agents.map((agent) => [agent.id, agent.name])),
-      ),
-    [agents, requests],
+    () => summarizeTaskManagerActivity(requests, agentNames),
+    [agentNames, requests],
   )
 
   return <TaskManagerStatusView onOpen={onOpen} summary={summary} />

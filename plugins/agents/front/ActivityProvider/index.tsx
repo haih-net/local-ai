@@ -15,8 +15,10 @@ import {
   markStaleActivityRequests,
 } from '../activity/activityModel'
 import type { ActivitySnapshot } from '../activity/interfaces'
+import { AgentActivityActionsContext } from './actionsContext'
 import { AgentActivityContext } from './context'
 import type {
+  AgentActivityActionsValue,
   AgentActivityContextValue,
   AgentActivityProviderProps,
 } from './interfaces'
@@ -105,19 +107,26 @@ export const AgentActivityProvider: React.FC<AgentActivityProviderProps> = ({
     setSnapshot((current) => applyTaskToSnapshot(current, task))
   }, [])
 
+  const actions = useMemo<AgentActivityActionsValue>(
+    () => ({ applyTaskSnapshot }),
+    [applyTaskSnapshot],
+  )
+
   const value = useMemo<AgentActivityContextValue>(
     () => ({
+      ...actions,
       requests: snapshot.requests,
       connectionStatus,
-      applyTaskSnapshot,
       ...(hydrationError === undefined ? {} : { hydrationError }),
     }),
-    [applyTaskSnapshot, connectionStatus, hydrationError, snapshot.requests],
+    [actions, connectionStatus, hydrationError, snapshot.requests],
   )
 
   return (
-    <AgentActivityContext.Provider value={value}>
-      {children}
-    </AgentActivityContext.Provider>
+    <AgentActivityActionsContext.Provider value={actions}>
+      <AgentActivityContext.Provider value={value}>
+        {children}
+      </AgentActivityContext.Provider>
+    </AgentActivityActionsContext.Provider>
   )
 }

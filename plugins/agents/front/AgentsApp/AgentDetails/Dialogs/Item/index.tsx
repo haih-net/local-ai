@@ -15,6 +15,15 @@ import {
 /** Сколько символов превью показывать в списке до раскрытия. */
 const PREVIEW_LIMIT = 200
 
+/** Форматтер даты обновления диалога: создаётся один раз на модуль. */
+const DIALOG_DATE_FORMATTER = new Intl.DateTimeFormat('ru-RU', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
 /** Форматирует дату обновления диалога для строки списка. */
 const formatDialogDate = (iso: string): string => {
   const date = new Date(iso)
@@ -23,13 +32,7 @@ const formatDialogDate = (iso: string): string => {
     return ''
   }
 
-  return date.toLocaleString('ru-RU', {
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  })
+  return DIALOG_DATE_FORMATTER.format(date)
 }
 
 /** Возвращает название диалога, если оно задано. */

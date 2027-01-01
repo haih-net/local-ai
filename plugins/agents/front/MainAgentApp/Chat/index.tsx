@@ -1,7 +1,6 @@
-import { ScrollText, Send, Square } from 'lucide-react'
+import { ScrollText } from 'lucide-react'
 import type React from 'react'
-import type { ChangeEvent, KeyboardEvent } from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 
 import { openSystemApp } from '@local-ai/plugin-contracts/front'
 import { Button } from '@local-ai/ui-kit'
@@ -11,13 +10,13 @@ import { useAgentChat } from '../hooks/useAgentChat'
 import type { MainAgentChatProps } from '../interfaces'
 import { MainAgentTurnView } from '../Turn'
 import { MainAgentAppChatAgentMenu } from './AgentMenu'
+import { MainAgentAppChatComposer } from './Composer'
 import { MainAgentAppChatDebugRequests } from './DebugRequests'
 import { MainAgentAppChatScrollDown } from './ScrollDown'
 import { useChatAutoScroll } from './hooks/useChatAutoScroll'
 import {
   MainAgentAppChatActionsStyled,
   MainAgentAppChatAgentStyled,
-  MainAgentAppChatComposerStyled,
   MainAgentAppChatDebugBarStyled,
   MainAgentAppChatEmptyStyled,
   MainAgentAppChatHeaderStyled,
@@ -25,7 +24,6 @@ import {
   MainAgentAppChatHistoryErrorTextStyled,
   MainAgentAppChatHistoryWarningStyled,
   MainAgentAppChatHistoryWarningTextStyled,
-  MainAgentAppChatInputStyled,
   MainAgentAppChatMessagesAreaStyled,
   MainAgentAppChatMessagesStyled,
   MainAgentAppChatNameStyled,
@@ -52,7 +50,6 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
     stop,
   } = useAgentChat(agent.id, sessionId, newDialogId)
 
-  const [input, setInput] = useState('')
   const hasDialog = activeSessionId !== undefined
   const {
     containerRef,
@@ -63,31 +60,6 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
     scrollToBottom,
   } = useChatAutoScroll({ content: turns, resetKey: activeSessionId })
 
-  /** Обновляет текст сообщения в поле ввода. */
-  const handleInputChange = useCallback(
-    (event: ChangeEvent<HTMLTextAreaElement>): void => {
-      setInput(event.target.value)
-    },
-    [],
-  )
-
-  /** Отправляет подготовленное сообщение и очищает поле ввода. */
-  const handleSend = useCallback((): void => {
-    const message = input.trim()
-
-    if (message.length === 0 || isStreaming || history.status !== 'ready') {
-      return
-    }
-
-    send(message)
-    setInput('')
-  }, [history.status, input, isStreaming, send])
-
-  /** Отправляет отдельную команду отмены активного вызова. */
-  const handleStop = useCallback((): void => {
-    stop()
-  }, [stop])
-
   /** Открывает окно «Запросы к модели» для текущего диалога. */
   const handleOpenRequestViewer = useCallback((): void => {
     openSystemApp('model-requests', {
@@ -95,17 +67,6 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
       ...(activeSessionId === undefined ? {} : { sessionId: activeSessionId }),
     })
   }, [activeSessionId, agent.id])
-
-  /** Отправляет сообщение по Enter и оставляет Shift+Enter для переноса строки. */
-  const handleKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-      if (event.key === 'Enter' && !event.shiftKey) {
-        event.preventDefault()
-        handleSend()
-      }
-    },
-    [handleSend],
-  )
 
   const isHistoryReady = history.status === 'ready'
 
@@ -187,35 +148,12 @@ export const MainAgentAppChat: React.FC<MainAgentChatProps> = ({
           <MainAgentAppChatScrollDown onPress={scrollToBottom} />
         ) : null}
       </MainAgentAppChatMessagesAreaStyled>
-      <MainAgentAppChatComposerStyled>
-        <MainAgentAppChatInputStyled
-          aria-label="Сообщение агенту"
-          disabled={!isHistoryReady}
-          onChange={handleInputChange}
-          onKeyDown={handleKeyDown}
-          placeholder="Сообщение агенту… (Enter — отправить)"
-          rows={2}
-          value={input}
-        />
-        {isStreaming ? (
-          <Button
-            icon={<Square aria-hidden="true" />}
-            onPress={handleStop}
-            variant="danger"
-          >
-            Остановить
-          </Button>
-        ) : (
-          <Button
-            icon={<Send aria-hidden="true" />}
-            isDisabled={!isHistoryReady || input.trim().length === 0}
-            onPress={handleSend}
-            variant="primary"
-          >
-            Отправить
-          </Button>
-        )}
-      </MainAgentAppChatComposerStyled>
+      <MainAgentAppChatComposer
+        isDisabled={!isHistoryReady}
+        isStreaming={isStreaming}
+        onSend={send}
+        onStop={stop}
+      />
     </MainAgentAppChatStyled>
   )
 }

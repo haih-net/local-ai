@@ -1,5 +1,6 @@
 import type React from 'react'
 import type { ComponentProps } from 'react'
+import { memo } from 'react'
 import ReactMarkdown, {
   defaultUrlTransform,
   type Components,
@@ -99,8 +100,23 @@ const markdownComponents: Components = {
   img: renderImage,
 }
 
+type MarkdownProcessorProps = ComponentProps<typeof ReactMarkdown>
+
+/** Плагины разбора разметки: создаются один раз, иначе процессор собирается заново. */
+const remarkPlugins: MarkdownProcessorProps['remarkPlugins'] = [
+  remarkGfm,
+  remarkMath,
+]
+
+/** Плагины преобразования дерева: код, формулы и сырой HTML. */
+const rehypePlugins: MarkdownProcessorProps['rehypePlugins'] = [
+  rehypeRaw,
+  rehypeKatex,
+  [rehypePrism, { ignoreMissing: true }],
+]
+
 /** Отображает текст как документ Markdown: разметку, таблицы, код и формулы. */
-export const Markdown: React.FC<MarkdownProps> = ({ children }) => {
+const MarkdownView: React.FC<MarkdownProps> = ({ children }) => {
   if (children === null || children === undefined || children.length === 0) {
     return null
   }
@@ -110,12 +126,8 @@ export const Markdown: React.FC<MarkdownProps> = ({ children }) => {
       <link rel="stylesheet" href={katexStyles} precedence="default" />
       <ReactMarkdown
         components={markdownComponents}
-        rehypePlugins={[
-          rehypeRaw,
-          rehypeKatex,
-          [rehypePrism, { ignoreMissing: true }],
-        ]}
-        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={rehypePlugins}
+        remarkPlugins={remarkPlugins}
         urlTransform={urlTransform}
       >
         {children}
@@ -123,3 +135,13 @@ export const Markdown: React.FC<MarkdownProps> = ({ children }) => {
     </MarkdownStyled>
   )
 }
+
+/**
+ * Отображает текст как документ Markdown: разметку, таблицы, код и формулы.
+ * Пропускает повторный разбор, пока исходный текст не изменился: в потоке
+ * ответа перерисовываются соседние сообщения, и разбор документа — самая
+ * дорогая операция кадра.
+ */
+export const Markdown = memo(MarkdownView)
+
+Markdown.displayName = 'Markdown'

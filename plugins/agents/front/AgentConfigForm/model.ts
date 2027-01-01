@@ -379,16 +379,22 @@ export function editorValueFromFormValues(
   values: AgentConfigFormValues,
   base: AgentConfigDocument = {},
 ): AgentConfigEditorValue {
-  const document = configDocumentFromFormValues(schema, values, base)
   if (values.mode === 'raw') {
     const parsed = parseConfigText(values.rawText)
+
     return {
       mode: 'raw',
-      config: parsed.config ?? document,
+      // Документ из полей нужен только как запасной вариант при ошибке разбора TOML.
+      config:
+        parsed.config ?? configDocumentFromFormValues(schema, values, base),
       configText: values.rawText,
     }
   }
-  return { mode: 'form', config: document, configText: values.rawText }
+  return {
+    mode: 'form',
+    config: configDocumentFromFormValues(schema, values, base),
+    configText: values.rawText,
+  }
 }
 
 /** Сравнивает два значения документа настроек по содержанию. */

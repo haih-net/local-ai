@@ -14,16 +14,18 @@ import {
   AutocompleteStyled,
 } from './index.styles'
 
-/** Проверяет вхождение поисковой строки в вариант с учётом регистра. */
-function matchesQuery(option: AutocompleteOption, query: string): boolean {
-  const normalized = query.trim().toLocaleLowerCase()
-  if (normalized.length === 0) {
-    return true
-  }
-  return [option.label, option.value, option.description ?? ''].some((value) =>
-    value.toLocaleLowerCase().includes(normalized),
-  )
+/** Вариант вместе с заранее приведённым к нижнему регистру текстом для поиска. */
+interface SearchableOption {
+  readonly haystack: string
+  readonly option: AutocompleteOption
 }
+
+/** Готовит вариант к поиску: строки приводится к нижнему регистру один раз. */
+const toSearchableOption = (option: AutocompleteOption): SearchableOption => ({
+  haystack:
+    `${option.label}\n${option.value}\n${option.description ?? ''}`.toLowerCase(),
+  option,
+})
 
 /** Выбирает значение из выпадающего списка с поиском по вариантам. */
 export const Autocomplete: React.FC<AutocompleteProps> = ({
@@ -42,7 +44,16 @@ export const Autocomplete: React.FC<AutocompleteProps> = ({
   const generatedId = useId()
   const inputId = id ?? generatedId
   const listboxId = `${inputId}-listbox`
-  const selected = options.find((option) => option.value === value)
+  const selected = useMemo(
+    () => options.find((option) => option.value === value),
+    [options, value],
+  )
+
+  const searchableOptions = useMemo(
+    () => options.map(toSearchableOption),
+    [options],
+  )
+
   const [query, setQuery] = useState(selected?.label ?? value ?? '')
   const [isOpen, setIsOpen] = useState(false)
   const [isFiltering, setIsFiltering] = useState(false)
@@ -56,13 +67,17 @@ export const Autocomplete: React.FC<AutocompleteProps> = ({
     }
   }, [isFiltering, selected?.label, value])
 
-  const filteredOptions = useMemo(
-    () =>
-      isFiltering
-        ? options.filter((option) => matchesQuery(option, query))
-        : options,
-    [isFiltering, options, query],
-  )
+  const filteredOptions = useMemo(() => {
+    const normalized = query.trim().toLowerCase()
+
+    if (!isFiltering || normalized.length === 0) {
+      return options
+    }
+
+    return searchableOptions
+      .filter((item) => item.haystack.includes(normalized))
+      .map((item) => item.option)
+  }, [isFiltering, options, query, searchableOptions])
 
   useEffect(() => {
     setActiveIndex(0)

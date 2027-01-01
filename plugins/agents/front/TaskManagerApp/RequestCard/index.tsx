@@ -1,4 +1,5 @@
 import type React from 'react'
+import { memo } from 'react'
 
 import { ExpandableText } from '@local-ai/ui-kit'
 
@@ -105,7 +106,7 @@ const describeErrorCode = (code: string): string => {
 }
 
 /** Отображает один запрос агента: ходы, инструменты, журнал, результат и ошибку. */
-export const TaskManagerRequestCard: React.FC<TaskManagerRequestCardProps> = ({
+const TaskManagerRequestCardView: React.FC<TaskManagerRequestCardProps> = ({
   agentName,
   connectionLost,
   request,
@@ -308,3 +309,12 @@ export const TaskManagerRequestCard: React.FC<TaskManagerRequestCardProps> = ({
     </TaskManagerRequestCardStyled>
   )
 }
+
+/**
+ * Отображает один запрос агента: ходы, инструменты, журнал, результат и ошибку.
+ * Карточка перерисовывается только при изменении своего запроса: в потоке
+ * активности меняется один запрос, остальные остаются с прежними пропсами.
+ */
+export const TaskManagerRequestCard = memo(TaskManagerRequestCardView)
+
+TaskManagerRequestCard.displayName = 'TaskManagerRequestCard'

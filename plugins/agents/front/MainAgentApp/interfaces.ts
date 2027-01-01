@@ -96,6 +96,18 @@ export interface MainAgentChatProps {
   readonly newDialogId?: string
 }
 
+/** Свойства строки ввода сообщения в окне диалога. */
+export interface MainAgentAppChatComposerProps {
+  /** Поле недоступно: история диалога ещё не готова. */
+  readonly isDisabled: boolean
+  /** Агент отвечает: вместо отправки показывается кнопка остановки. */
+  readonly isStreaming: boolean
+  /** Передаёт подготовленный текст сообщения в диалог. */
+  readonly onSend: (message: string) => void
+  /** Просит отменить активный вызов агента. */
+  readonly onStop: () => void
+}
+
 /** Зависимости автопрокрутки переписки: её содержимое и ключ переключаемого диалога. */
 export interface ChatAutoScrollOptions {
   /** Значение, изменение которого прокручивает переписку вниз при включённой автопрокрутке. */

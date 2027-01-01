@@ -56,28 +56,26 @@ export const useWindowManager = (): WindowManager => {
   const nextZIndex = useRef(1)
 
   /** Делает окно активным и поднимает его на передний план. */
-  const activateWindow = useCallback(
-    (windowId: SystemWindowId): void => {
-      const target = windows.find(
+  const activateWindow = useCallback((windowId: SystemWindowId): void => {
+    setWindows((current) => {
+      const target = current.find(
         (windowState) => windowState.windowId === windowId,
       )
 
       if (!target || (target.active && !target.minimized)) {
-        return
+        return current
       }
 
       const zIndex = nextZIndex.current
       nextZIndex.current += 1
-      setWindows((current) =>
-        current.map((windowState) =>
-          windowState.windowId === windowId
-            ? { ...windowState, active: true, minimized: false, zIndex }
-            : { ...windowState, active: false },
-        ),
+
+      return current.map((windowState) =>
+        windowState.windowId === windowId
+          ? { ...windowState, active: true, minimized: false, zIndex }
+          : { ...windowState, active: false },
       )
-    },
-    [windows],
-  )
+    })
+  }, [])
 
   /** Сворачивает окно и передаёт активность следующему видимому окну. */
   const minimizeWindow = useCallback((windowId: SystemWindowId): void => {

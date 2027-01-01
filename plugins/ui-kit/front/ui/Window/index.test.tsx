@@ -179,8 +179,71 @@ describe('Window', () => {
       clientY: 1200,
       pointerId: 1,
     })
+    fireEvent.pointerUp(handle, { pointerId: 1 })
 
     expect(onResize).toHaveBeenCalledWith({ width: 320, height: 224 })
     expect(onMove).toHaveBeenCalledWith({ x: 280, y: 176 })
+  })
+
+  it('ведёт окно за указателем без вызова onMove до отпускания', () => {
+    const onMove = vi.fn()
+    render(
+      <Window
+        onMove={onMove}
+        position={{ x: 20, y: 30 }}
+        title="Перетаскиваемое"
+      >
+        Содержимое
+      </Window>,
+    )
+
+    const title = screen.getByText('Перетаскиваемое')
+    const dialog = screen.getByRole('dialog', { name: 'Перетаскиваемое' })
+
+    fireEvent.pointerDown(title, {
+      button: 0,
+      clientX: 100,
+      clientY: 100,
+      pointerId: 1,
+    })
+    fireEvent.pointerMove(title, { clientX: 145, clientY: 125, pointerId: 1 })
+
+    expect(onMove).not.toHaveBeenCalled()
+    expect(dialog.style.getPropertyValue('--local-ai-window-x')).toBe('65px')
+    expect(dialog.style.getPropertyValue('--local-ai-window-y')).toBe('55px')
+
+    fireEvent.pointerUp(title, { pointerId: 1 })
+
+    expect(onMove).toHaveBeenCalledOnce()
+    expect(onMove).toHaveBeenCalledWith({ x: 65, y: 55 })
+    expect(dialog.style.getPropertyValue('--local-ai-window-x')).toBe('20px')
+  })
+
+  it('возвращает окно на место, если перетаскивание отменили', () => {
+    const onMove = vi.fn()
+    render(
+      <Window
+        onMove={onMove}
+        position={{ x: 20, y: 30 }}
+        title="Перетаскиваемое"
+      >
+        Содержимое
+      </Window>,
+    )
+
+    const title = screen.getByText('Перетаскиваемое')
+    const dialog = screen.getByRole('dialog', { name: 'Перетаскиваемое' })
+
+    fireEvent.pointerDown(title, {
+      button: 0,
+      clientX: 100,
+      clientY: 100,
+      pointerId: 1,
+    })
+    fireEvent.pointerMove(title, { clientX: 145, clientY: 125, pointerId: 1 })
+    fireEvent.pointerCancel(title, { pointerId: 1 })
+
+    expect(onMove).not.toHaveBeenCalled()
+    expect(dialog.style.getPropertyValue('--local-ai-window-x')).toBe('20px')
   })
 })

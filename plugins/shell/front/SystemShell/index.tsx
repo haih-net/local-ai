@@ -8,14 +8,8 @@ import {
   StartMenu,
   TopPanel,
   TopPanelButton,
-  Window,
 } from '@local-ai/ui-kit'
-import type {
-  StartMenuEntry,
-  WindowPosition,
-  WindowSize,
-} from '@local-ai/ui-kit'
-import { PluginErrorBoundary } from '@local-ai/core-front'
+import type { StartMenuEntry } from '@local-ai/ui-kit'
 import type {
   OpenSystemAppEventDetail,
   SystemShellProps,
@@ -24,6 +18,7 @@ import { OPEN_SYSTEM_APP_EVENT } from '@local-ai/plugin-contracts/front'
 
 import { TaskManagerStatus } from '../../../agents/front'
 import { SystemClock } from '../SystemClock'
+import { SystemShellAppWindow } from './AppWindow'
 import { useStartMenuState } from './hooks/useStartMenuState'
 import { useWindowManager } from './hooks/useWindowManager'
 import type { SystemAppId } from './interfaces'
@@ -38,15 +33,6 @@ const orderSystemApps = (
   apps: SystemShellProps['apps'],
 ): SystemShellProps['apps'] =>
   [...apps].sort((left, right) => (left.order ?? 0) - (right.order ?? 0))
-
-/** Создаёт обработчик ошибки приложения с указанием плагина-владельца. */
-const createPluginErrorReporter =
-  (
-    pluginId: string,
-    reportPluginError: SystemShellProps['reportPluginError'],
-  ): ((error: Error) => void) =>
-  (error) =>
-    reportPluginError(pluginId, error)
 
 /** Отображает рабочее пространство с верхней панелью, доком, окнами и меню «Пуск». */
 export const SystemShell: React.FC<SystemShellProps> = ({
@@ -194,43 +180,9 @@ export const SystemShell: React.FC<SystemShellProps> = ({
     [handleDockApp, systemApps, windows],
   )
 
-  const windowItems = useMemo(
-    () =>
-      windows.flatMap((windowState) => {
-        const app = systemApps.find(
-          (candidate) => candidate.id === windowState.appId,
-        )
-
-        if (app === undefined) {
-          return []
-        }
-
-        return [
-          {
-            app,
-            title: windowState.title ?? app.title,
-            handleActivate: (): void => activateWindow(windowState.windowId),
-            handleClose: (): void => closeWindow(windowState.windowId),
-            handleMaximize: (): void => toggleMaximized(windowState.windowId),
-            handleMinimize: (): void => minimizeWindow(windowState.windowId),
-            handleMove: (position: WindowPosition): void =>
-              moveWindow(windowState.windowId, position),
-            handleResize: (size: WindowSize): void =>
-              resizeWindow(windowState.windowId, size),
-            windowState,
-          },
-        ]
-      }),
-    [
-      activateWindow,
-      closeWindow,
-      minimizeWindow,
-      moveWindow,
-      resizeWindow,
-      toggleMaximized,
-      windows,
-      systemApps,
-    ],
+  const appsById = useMemo(
+    () => new Map(systemApps.map((app) => [app.id, app])),
+    [systemApps],
   )
 
   return (
@@ -271,56 +223,25 @@ export const SystemShell: React.FC<SystemShellProps> = ({
         </Dock>
 
         <SystemShellDesktopStageStyled>
-          {windowItems.map(
-            ({
-              app,
-              title,
-              handleActivate,
-              handleClose,
-              handleMaximize,
-              handleMinimize,
-              handleMove,
-              handleResize,
-              windowState,
-            }) => {
-              const AppComponent = app.component
+          {windows.map((windowState) => {
+            const app = appsById.get(windowState.appId)
 
-              return (
-                <Window
-                  active={windowState.active}
-                  icon={<app.icon aria-hidden="true" />}
-                  key={windowState.windowId}
-                  maximized={windowState.maximized}
-                  minimized={windowState.minimized}
-                  onActivate={handleActivate}
-                  onClose={handleClose}
-                  onMaximize={handleMaximize}
-                  onMinimize={handleMinimize}
-                  onMove={handleMove}
-                  onResize={handleResize}
-                  position={windowState.position}
-                  size={windowState.size}
-                  title={title}
-                  zIndex={windowState.zIndex}
-                >
-                  <PluginErrorBoundary
-                    fallback={
-                      <p role="alert">Приложение «{title}» недоступно.</p>
-                    }
-                    onError={createPluginErrorReporter(
-                      app.sourcePluginId,
-                      reportPluginError,
-                    )}
-                  >
-                    <AppComponent
-                      openAgentWindow={handleOpenAgentWindow}
-                      params={windowState.params}
-                    />
-                  </PluginErrorBoundary>
-                </Window>
-              )
-            },
-          )}
+            return app === undefined ? null : (
+              <SystemShellAppWindow
+                app={app}
+                key={windowState.windowId}
+                onActivate={activateWindow}
+                onClose={closeWindow}
+                onMaximize={toggleMaximized}
+                onMinimize={minimizeWindow}
+                onMove={moveWindow}
+                onResize={resizeWindow}
+                openAgentWindow={handleOpenAgentWindow}
+                reportPluginError={reportPluginError}
+                windowState={windowState}
+              />
+            )
+          })}
 
           <StartMenu
             entries={startMenuEntries}

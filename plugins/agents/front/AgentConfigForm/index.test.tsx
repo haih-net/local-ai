@@ -240,8 +240,10 @@ describe('AgentConfigForm', () => {
     ).toBeInTheDocument()
 
     await user.click(screen.getByLabelText('Командная оболочка'))
-    expect(onChange.mock.calls.at(-1)?.[0]?.config).toEqual({
-      features: { shell_tool: true },
+    await waitFor(() => {
+      expect(onChange.mock.calls.at(-1)?.[0]?.config).toEqual({
+        features: { shell_tool: true },
+      })
     })
 
     await user.click(

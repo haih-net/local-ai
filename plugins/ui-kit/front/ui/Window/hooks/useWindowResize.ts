@@ -29,6 +29,8 @@ interface ResizeState {
   startX: number
   startY: number
   stage: WindowSize
+  /** Последняя геометрия жеста; её фиксируем в состоянии окна при отпускании. */
+  next: WindowBounds | null
 }
 
 /** Исходные границы окна перед началом изменения размера. */
@@ -59,6 +61,7 @@ export const useWindowResize = ({
   onMove,
   onResize,
   position,
+  preview,
   rootRef,
   size,
 }: UseWindowResizeOptions): { resizeHandleProps: WindowResizeHandleProps } => {
@@ -104,6 +107,7 @@ export const useWindowResize = ({
       },
       startX: event.clientX,
       startY: event.clientY,
+      next: null,
     }
     event.currentTarget.setPointerCapture?.(event.pointerId)
     event.preventDefault()
@@ -176,36 +180,52 @@ export const useWindowResize = ({
 
     const nextPosition = { x: Math.round(nextX), y: Math.round(nextY) }
 
-    if (nextSize.width !== size?.width || nextSize.height !== size?.height) {
-      onResize(nextSize)
-    }
-
-    if (
-      onMove &&
-      (nextPosition.x !== position.x || nextPosition.y !== position.y)
-    ) {
-      onMove(nextPosition)
-    }
-
+    resize.next = { position: nextPosition, size: nextSize }
+    preview?.show({ position: nextPosition, size: nextSize })
     event.preventDefault()
   }
 
-  /** Завершает изменение размера и освобождает захват указателя. */
-  const finishResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if (resizeState.current?.pointerId !== event.pointerId) {
+  /** Завершает изменение размера: фиксирует геометрию в состоянии окна. */
+  const finishResize = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    commit: boolean,
+  ): void => {
+    const resize = resizeState.current
+
+    if (resize?.pointerId !== event.pointerId) {
       return
     }
 
     resizeState.current = null
     event.currentTarget.releasePointerCapture?.(event.pointerId)
+
+    const next = resize.next
+
+    if (commit && next !== null) {
+      if (
+        next.size.width !== size?.width ||
+        next.size.height !== size?.height
+      ) {
+        onResize?.(next.size)
+      }
+
+      if (
+        onMove &&
+        (next.position.x !== position.x || next.position.y !== position.y)
+      ) {
+        onMove(next.position)
+      }
+    }
+
+    preview?.restore()
   }
 
   return {
     resizeHandleProps: {
-      onPointerCancel: finishResize,
+      onPointerCancel: (event) => finishResize(event, false),
       onPointerDown,
       onPointerMove,
-      onPointerUp: finishResize,
+      onPointerUp: (event) => finishResize(event, true),
     },
   }
 }

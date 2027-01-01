@@ -12,7 +12,7 @@ import {
   respondAgentRequest,
 } from '../../../api/tasks'
 import type { ActivityRequest } from '../../../activity/interfaces'
-import { useAgentActivity } from '../../../useAgentActivity'
+import { useAgentActivityActions } from '../../../useAgentActivity'
 import type { RequestActionsController } from '../interfaces'
 
 /** Игнорирует события потока: таск-менеджер получает их через общий WebSocket. */
@@ -22,7 +22,7 @@ const ignoreStreamEvent = (): void => undefined
 export const useRequestActions = (
   request: ActivityRequest,
 ): RequestActionsController => {
-  const { applyTaskSnapshot } = useAgentActivity()
+  const { applyTaskSnapshot } = useAgentActivityActions()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
   const mountedRef = useRef(true)

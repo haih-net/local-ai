@@ -15,12 +15,6 @@ export interface CoreCodexThreadSummary {
   readonly parentThreadId: string | null
 }
 
-/** Разобранная страница ответа Codex `thread/list`. */
-export interface CoreCodexThreadPage {
-  readonly threads: readonly CoreCodexThreadSummary[]
-  readonly nextCursor: string | null
-}
-
 /**
  * Возвращает originator треда агента: `local-ai-core:<agentId>`, а без
  * корректного id — общий `local-ai-core` (как в `clientInfo.name`).
@@ -92,23 +86,6 @@ function mapThread(raw: unknown): CoreCodexThreadSummary | null {
     parentThreadId:
       typeof raw.parentThreadId === 'string' ? raw.parentThreadId : null,
   }
-}
-
-/** Разбирает ответ Codex `thread/list` в сводки тредов и курсор следующей страницы. */
-export function mapCoreCodexThreadList(result: unknown): CoreCodexThreadPage {
-  if (!isRecord(result) || !Array.isArray(result.data)) {
-    throw new Error('Ответ Codex на thread/list не содержит массива data')
-  }
-  const threads = result.data
-    .map(mapThread)
-    .filter((thread): thread is CoreCodexThreadSummary => thread !== null)
-
-  const nextCursor =
-    typeof result.nextCursor === 'string' && result.nextCursor.length > 0
-      ? result.nextCursor
-      : null
-
-  return { threads, nextCursor }
 }
 
 /** Сравнивает диалоги по убыванию даты обновления, при равенстве — по id. */

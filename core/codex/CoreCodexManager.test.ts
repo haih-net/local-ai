@@ -1,6 +1,8 @@
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import Database from 'better-sqlite3'
 
 import type { AgentAdapterEvent } from '../agents/contracts'
 import type { AgentTurnResult } from '../agents/contracts'
@@ -152,45 +154,6 @@ input.on('line', (line) => {
     writeFileSync('turn.json', JSON.stringify(message.params))
     const prompt = message.params.input[0].text
     completeTurn(message.params.threadId, prompt, message.id)
-    return
-  }
-  if (message.method === 'thread/list') {
-    writeFileSync('thread-list.json', JSON.stringify(message.params))
-    if (message.params.cursor === undefined || message.params.cursor === null) {
-      send({
-        id: message.id,
-        result: {
-          data: [
-            {
-              id: 'thread-list-1',
-              name: 'Первый',
-              preview: 'привет',
-              createdAt: 1766800000,
-              updatedAt: 1766800100,
-              originator: 'local-ai-core:agent-list',
-            },
-          ],
-          nextCursor: 'page-2',
-        },
-      })
-    } else {
-      send({
-        id: message.id,
-        result: {
-          data: [
-            {
-              id: 'thread-list-2',
-              name: null,
-              preview: 'второй',
-              createdAt: 1766800200,
-              updatedAt: 1766800300,
-              originator: 'local-ai-core:agent-list',
-            },
-          ],
-          nextCursor: null,
-        },
-      })
-    }
     return
   }
   if (message.method === 'thread/read') {
@@ -1474,42 +1437,56 @@ describe('JsonLineDecoder', () => {
     expect(decoder.finish()).toBeUndefined()
   })
 
-  it('читает треды через thread/list с пагинацией и useStateDbOnly', async () => {
+  it('читает треды из файла состояния Codex, не запуская app-server', async () => {
     const fixture = await createFixture()
     try {
       const manager = createManager(fixture.directory, fixture.binary)
+      const home = join(fixture.directory, 'home')
+      await mkdir(home, { recursive: true })
+      const db = new Database(join(home, 'state_5.sqlite'))
+      db.exec(`CREATE TABLE threads (
+        id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER,
+        tokens_used INTEGER, originator TEXT, cwd TEXT, archived INTEGER,
+        name TEXT, title TEXT, preview TEXT
+      )`)
+      const insert = db.prepare(
+        `INSERT INTO threads (id, rollout_path, created_at, updated_at, tokens_used,
+          originator, cwd, archived, name, title, preview)
+         VALUES (@id, @rolloutPath, @createdAt, @updatedAt, 0, @originator,
+          '/repo', 0, @name, NULL, @preview)`,
+      )
+      insert.run({
+        id: 'thread-list-1',
+        rolloutPath: '/нет/такого/файла.jsonl',
+        createdAt: 1_766_800_000,
+        updatedAt: 1_766_800_100,
+        originator: 'local-ai-core:agent-list',
+        name: 'Первый',
+        preview: 'привет',
+      })
+      insert.run({
+        id: 'thread-list-2',
+        rolloutPath: null,
+        createdAt: 1_766_800_200,
+        updatedAt: 1_766_800_300,
+        originator: 'local-ai-core:agent-list',
+        name: null,
+        preview: 'второй',
+      })
+      db.close()
 
-      const threads = await manager.listThreads({ agentId: 'agent-list' })
+      const threads = await manager.listThreads()
 
       expect(threads.map((thread) => thread.id)).toEqual([
-        'thread-list-1',
         'thread-list-2',
+        'thread-list-1',
       ])
-      expect(threads[0]).toMatchObject({
+      expect(threads[1]).toMatchObject({
         title: 'Первый',
         preview: 'привет',
         originator: 'local-ai-core:agent-list',
       })
-      const listParams = JSON.parse(
-        await readFile(join(fixture.directory, 'thread-list.json'), 'utf8'),
-      ) as Record<string, unknown>
-
-      expect(listParams).toMatchObject({
-        cursor: 'page-2',
-        archived: false,
-        useStateDbOnly: true,
-      })
-      const processInfo = JSON.parse(
-        await readFile(join(fixture.directory, 'process.json'), 'utf8'),
-      ) as {
-        readonly clientInfo?: Record<string, unknown>
-        readonly agentId?: string
-      }
-
-      expect(processInfo.clientInfo).toMatchObject({
-        name: 'local-ai-core:agent-list',
-      })
-      expect(processInfo.agentId).toBe('agent-list')
+      expect(existsSync(join(fixture.directory, 'process.json'))).toBe(false)
     } finally {
       await rm(fixture.directory, { recursive: true, force: true })
     }

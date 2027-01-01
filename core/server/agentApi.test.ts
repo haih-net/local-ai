@@ -14,6 +14,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
+import Database from 'better-sqlite3'
 import { createClient } from 'graphql-ws'
 import type { Knex } from 'knex'
 
@@ -83,6 +84,59 @@ async function createTestAgent(endpoint: string): Promise<string> {
   )
 
   return data.createAgent.id
+}
+
+/** Пишет файл состояния Codex `state_5.sqlite` со списком тредов. */
+async function writeCodexStateThreads(
+  home: string,
+  threads: ReadonlyArray<{
+    readonly id: string
+    readonly name: string | null
+    readonly preview: string
+    readonly createdAt: number
+    readonly updatedAt: number
+    readonly originator: string
+    readonly parentThreadId?: string
+  }>,
+): Promise<void> {
+  await mkdir(home, { recursive: true })
+  const db = new Database(join(home, 'state_5.sqlite'))
+  try {
+    db.exec(`CREATE TABLE threads (
+      id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER,
+      tokens_used INTEGER, originator TEXT, cwd TEXT, archived INTEGER,
+      name TEXT, title TEXT, preview TEXT
+    )`)
+    db.exec(`CREATE TABLE thread_spawn_edges (
+      parent_thread_id TEXT NOT NULL, child_thread_id TEXT PRIMARY KEY
+    )`)
+    const insertThread = db.prepare(
+      `INSERT INTO threads (id, rollout_path, created_at, updated_at, tokens_used,
+        originator, cwd, archived, name, title, preview)
+       VALUES (@id, NULL, @createdAt, @updatedAt, 0, @originator, '/repo', 0,
+        @name, NULL, @preview)`,
+    )
+
+    const insertEdge = db.prepare(
+      'INSERT INTO thread_spawn_edges (parent_thread_id, child_thread_id) VALUES (?, ?)',
+    )
+
+    for (const thread of threads) {
+      insertThread.run({
+        id: thread.id,
+        createdAt: thread.createdAt,
+        updatedAt: thread.updatedAt,
+        originator: thread.originator,
+        name: thread.name,
+        preview: thread.preview,
+      })
+      if (thread.parentThreadId !== undefined) {
+        insertEdge.run(thread.parentThreadId, thread.id)
+      }
+    }
+  } finally {
+    db.close()
+  }
 }
 
 interface GraphqlErrorView {
@@ -250,55 +304,6 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (message.method === 'turn/start') {
     send({ id: message.id, result: { turn: { id: 'api-turn' } } })
     complete(message.params.threadId, message.params.input[0].text)
-    return
-  }
-  if (message.method === 'thread/list') {
-    const fs = require('node:fs')
-    const path = require('node:path')
-    const agentId = process.env.LOCAL_AI_AGENT_ID || ''
-    let data = [
-      {
-        id: 'dialog-old',
-        name: 'Старый диалог',
-        preview: 'первый',
-        createdAt: 1766800000,
-        updatedAt: 1766800100,
-        originator: 'local-ai-core:' + agentId,
-        parentThreadId: null,
-      },
-      {
-        id: 'dialog-new',
-        name: 'Новый диалог',
-        preview: 'второй',
-        createdAt: 1766800000,
-        updatedAt: 1766800300,
-        originator: 'local-ai-core:' + agentId,
-        parentThreadId: null,
-      },
-      {
-        id: 'dialog-foreign',
-        name: 'Чужой диалог',
-        preview: 'чужой',
-        createdAt: 1766800000,
-        updatedAt: 1766800400,
-        originator: 'local-ai-core:another-agent',
-        parentThreadId: null,
-      },
-      {
-        id: 'dialog-sub',
-        name: 'Субагент',
-        preview: 'подзадача',
-        createdAt: 1766800000,
-        updatedAt: 1766800500,
-        originator: 'local-ai-core:' + agentId,
-        parentThreadId: 'dialog-old',
-      },
-    ]
-    const dialogsFile = path.join(process.cwd(), 'dialogs.json')
-    if (fs.existsSync(dialogsFile)) {
-      data = JSON.parse(fs.readFileSync(dialogsFile, 'utf8'))
-    }
-    send({ id: message.id, result: { data, nextCursor: null } })
     return
   }
   if (message.method === 'thread/read') {
@@ -1921,48 +1926,41 @@ describe('GraphQL API агентов', () => {
       const firstAgentId = await createTestAgent(endpoint)
       const secondAgentId = await createAgentOnConfig(endpoint, 'Без диалогов')
 
-      await writeFile(
-        join(root, 'dialogs.json'),
-        JSON.stringify([
-          {
-            id: 'dialog-old',
-            name: 'Старый диалог',
-            preview: 'первый',
-            createdAt: 1_766_800_000,
-            updatedAt: 1_766_800_100,
-            originator: `local-ai-core:${firstAgentId}`,
-            parentThreadId: null,
-          },
-          {
-            id: 'dialog-new',
-            name: 'Новый диалог',
-            preview: 'второй',
-            createdAt: 1_766_800_000,
-            updatedAt: 1_766_800_300,
-            originator: `local-ai-core:${firstAgentId}`,
-            parentThreadId: null,
-          },
-          {
-            id: 'dialog-foreign',
-            name: 'Чужой диалог',
-            preview: 'чужой',
-            createdAt: 1_766_800_000,
-            updatedAt: 1_766_800_400,
-            originator: 'local-ai-core:another-agent',
-            parentThreadId: null,
-          },
-          {
-            id: 'dialog-sub',
-            name: 'Субагент',
-            preview: 'подзадача',
-            createdAt: 1_766_800_000,
-            updatedAt: 1_766_800_500,
-            originator: `local-ai-core:${firstAgentId}`,
-            parentThreadId: 'dialog-old',
-          },
-        ]),
-        'utf8',
-      )
+      await writeCodexStateThreads(join(root, '.codex'), [
+        {
+          id: 'dialog-old',
+          name: 'Старый диалог',
+          preview: 'первый',
+          createdAt: 1_766_800_000,
+          updatedAt: 1_766_800_100,
+          originator: `local-ai-core:${firstAgentId}`,
+        },
+        {
+          id: 'dialog-new',
+          name: 'Новый диалог',
+          preview: 'второй',
+          createdAt: 1_766_800_000,
+          updatedAt: 1_766_800_300,
+          originator: `local-ai-core:${firstAgentId}`,
+        },
+        {
+          id: 'dialog-foreign',
+          name: 'Чужой диалог',
+          preview: 'чужой',
+          createdAt: 1_766_800_000,
+          updatedAt: 1_766_800_400,
+          originator: 'local-ai-core:another-agent',
+        },
+        {
+          id: 'dialog-sub',
+          name: 'Субагент',
+          preview: 'подзадача',
+          createdAt: 1_766_800_000,
+          updatedAt: 1_766_800_500,
+          originator: `local-ai-core:${firstAgentId}`,
+          parentThreadId: 'dialog-old',
+        },
+      ])
 
       const dialogs = await queryGraphql<{
         readonly agentDialogs: ReadonlyArray<{

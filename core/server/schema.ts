@@ -953,7 +953,7 @@ export const createCoreSchema = ({
             }
             let threads: readonly CoreCodexThreadSummary[]
             try {
-              threads = await manager.listThreads({ agentId: agent.id })
+              threads = await manager.listThreads()
             } catch (error) {
               throw new GraphQLError(
                 `Не удалось получить диалоги агента: ${error instanceof Error ? error.message : String(error)}`,

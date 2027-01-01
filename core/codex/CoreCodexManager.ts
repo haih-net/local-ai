@@ -9,10 +9,10 @@ import type {
   AgentTokenUsage,
   AgentTurnResult,
 } from '../agents/contracts'
+import { listCodexStateThreads } from './codexStateThreads'
 import {
   codexAgentOriginator,
   isAgentDialogThread,
-  mapCoreCodexThreadList,
   mapCoreCodexThreadMessages,
   mapCoreCodexThreadRead,
   mapCoreCodexTurnsList,
@@ -86,18 +86,6 @@ export interface CoreCodexModelWindowRequest {
 export type CoreCodexModelWindowResolver = (
   request: CoreCodexModelWindowRequest,
 ) => Promise<number | null>
-
-/** Ограничения чтения списка тредов Codex для диалогов агента. */
-export interface CoreCodexListThreadsOptions {
-  /** id агента Local AI: попадает в `clientInfo.name` и `LOCAL_AI_AGENT_ID`. */
-  readonly agentId?: string
-  /** Размер страницы `thread/list`, по умолчанию 100. */
-  readonly pageSize?: number
-  /** Максимум страниц, чтобы не читать бесконечно длинную историю. */
-  readonly maxPages?: number
-  /** Таймаут одного JSON-RPC-запроса к Codex, мс. */
-  readonly timeoutMs?: number
-}
 
 /** Ограничения чтения треда Codex для истории диалога агента. */
 export interface CoreCodexReadThreadOptions {
@@ -367,44 +355,15 @@ export class CoreCodexManager {
   }
 
   /**
-   * Читает треды конфигурации агента отдельным короткоживущим app-server
-   * (`initialize` → `thread/list` с пагинацией) и возвращает их сводки.
+   * Читает треды конфигурации агента из файла состояния Codex
+   * (`state_<N>.sqlite`): метаданные и первое сообщение, без обращения к
+   * файлам сессий — недоступный файл треда на список не влияет.
    */
-  async listThreads(
-    options: CoreCodexListThreadsOptions = {},
-  ): Promise<readonly CoreCodexThreadSummary[]> {
+  async listThreads(): Promise<readonly CoreCodexThreadSummary[]> {
     if (this.closing) {
       throw new Error('Core-Codex уже остановлен')
     }
-    const pageSize = options.pageSize ?? 100
-    const maxPages = options.maxPages ?? 50
-    const session = this.openReadSession(options.agentId, options.timeoutMs)
-
-    try {
-      const threads: CoreCodexThreadSummary[] = []
-      await session.request('initialize', initializeParams(options.agentId))
-      let cursor: string | null = null
-      for (let page = 0; page < maxPages; page += 1) {
-        const result = await session.request('thread/list', {
-          limit: pageSize,
-          useStateDbOnly: true,
-          archived: false,
-          sortKey: 'updated_at',
-          sortDirection: 'desc',
-          ...(cursor === null ? {} : { cursor }),
-        })
-
-        const mapped = mapCoreCodexThreadList(result)
-        threads.push(...mapped.threads)
-        cursor = mapped.nextCursor
-        if (cursor === null) {
-          break
-        }
-      }
-      return threads
-    } finally {
-      await session.close()
-    }
+    return listCodexStateThreads(this.homeDirectory)
   }
 
   /**

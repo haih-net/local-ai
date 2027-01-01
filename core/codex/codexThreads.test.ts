@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import {
   codexAgentOriginator,
   isAgentDialogThread,
-  mapCoreCodexThreadList,
   mapCoreCodexThreadRead,
   selectAgentDialogs,
   selectCoreCodexThreadMessages,
@@ -38,60 +37,6 @@ describe('codexAgentOriginator', () => {
     expect(codexAgentOriginator()).toBe('local-ai-core')
     expect(codexAgentOriginator('   ')).toBe('local-ai-core')
     expect(codexAgentOriginator('агент 1')).toBe('local-ai-core')
-  })
-})
-
-describe('mapCoreCodexThreadList', () => {
-  it('переводит ответ thread/list в сводки с ISO-датами и курсором', () => {
-    const page = mapCoreCodexThreadList({
-      data: [
-        {
-          id: 'thread-1',
-          name: 'Первый диалог',
-          preview: 'Привет',
-          createdAt: 1_766_800_000,
-          updatedAt: 1_766_800_100,
-          originator: 'local-ai-core:agent-1',
-          parentThreadId: null,
-        },
-        {
-          id: 'thread-2',
-          name: '   ',
-          preview: 'Без названия',
-          createdAt: 1_766_800_200,
-          updatedAt: 1_766_800_300,
-          originator: null,
-        },
-        { id: 'broken', createdAt: 'not-a-number', updatedAt: 1 },
-      ],
-      nextCursor: 'cursor-2',
-    })
-
-    expect(page.threads).toEqual([
-      {
-        id: 'thread-1',
-        title: 'Первый диалог',
-        preview: 'Привет',
-        createdAt: new Date(1_766_800_000_000).toISOString(),
-        updatedAt: new Date(1_766_800_100_000).toISOString(),
-        originator: 'local-ai-core:agent-1',
-        parentThreadId: null,
-      },
-      {
-        id: 'thread-2',
-        title: null,
-        preview: 'Без названия',
-        createdAt: new Date(1_766_800_200_000).toISOString(),
-        updatedAt: new Date(1_766_800_300_000).toISOString(),
-        originator: null,
-        parentThreadId: null,
-      },
-    ])
-    expect(page.nextCursor).toBe('cursor-2')
-  })
-
-  it('отклоняет ответ без массива data', () => {
-    expect(() => mapCoreCodexThreadList({ data: null })).toThrow('thread/list')
   })
 })
 

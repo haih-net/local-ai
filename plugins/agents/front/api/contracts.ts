@@ -66,14 +66,39 @@ export interface AgentSummary {
   readonly updatedAt: string
 }
 
+/** Поле сортировки списка тредов агента в запросе `agentDialogs`. */
+export type AgentDialogSortField =
+  'UPDATED_AT' | 'CREATED_AT' | 'TOKENS_USED' | 'TITLE'
+
+/** Направление сортировки списка тредов агента. */
+export type AgentDialogSortDirection = 'ASC' | 'DESC'
+
+/** Явная сортировка списка тредов, которую ядро не подставляет само. */
+export interface AgentDialogSort {
+  readonly field: AgentDialogSortField
+  readonly direction: AgentDialogSortDirection
+}
+
+/** Параметры страницы списка тредов в запросе `agentDialogs`. */
+export interface AgentDialogPage {
+  /** Размер страницы: сколько тредов запросить. */
+  readonly limit: number
+  /** Смещение от начала отсортированного списка тредов. */
+  readonly offset: number
+}
+
 /** Краткое описание диалога агента из списка тредов Codex. */
 export interface AgentDialogSummary {
   readonly id: string
+  /** Идентификатор агента-владельца треда. */
+  readonly agentId: string
   /** Название треда, если оно задано в Codex. */
   readonly title: string | null
   readonly preview: string
   readonly createdAt: string
   readonly updatedAt: string
+  /** Сколько токенов израсходовано в треде. */
+  readonly tokensUsed: number
 }
 
 /** Роль автора сообщения в истории диалога агента. */

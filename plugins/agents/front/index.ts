@@ -1,4 +1,11 @@
-import { Bot, ListTodo, ScrollText, Settings2, Users } from 'lucide-react'
+import {
+  Bot,
+  ListTodo,
+  MessagesSquare,
+  ScrollText,
+  Settings2,
+  Users,
+} from 'lucide-react'
 
 import type { FrontPlugin } from '@local-ai/plugin-contracts/front'
 import { AgentActivityProvider } from './ActivityProvider'
@@ -8,6 +15,7 @@ import { ConfigsApp } from './ConfigsApp'
 import { MainAgentApp } from './MainAgentApp'
 import { ModelRequestsApp } from './ModelRequestsApp'
 import { TaskManagerApp } from './TaskManagerApp'
+import { ThreadsApp } from './ThreadsApp'
 
 /** Приоритет снекбара: выше темы, чтобы уведомления наследовали её CSS-переменные. */
 const SNACKBAR_PROVIDER_PRIORITY = 100
@@ -56,6 +64,13 @@ const activateAgents = ({
     icon: ScrollText,
     component: ModelRequestsApp,
   })
+  registerSystemApp({
+    id: 'threads',
+    title: 'Треды',
+    description: 'Треды сообщений агента: даты, токены и сортировка',
+    icon: MessagesSquare,
+    component: ThreadsApp,
+  })
 }
 
 /** Плагин интерфейса агентов: управление, диалог и живой таск-менеджер. */
@@ -70,6 +85,7 @@ export { ConfigsApp } from './ConfigsApp'
 export { MainAgentApp } from './MainAgentApp'
 export { ModelRequestsApp } from './ModelRequestsApp'
 export { TaskManagerApp } from './TaskManagerApp'
+export { ThreadsApp } from './ThreadsApp'
 export { TaskManagerStatus } from './TaskManagerStatus'
 export type { TaskManagerStatusProps } from './TaskManagerStatus/interfaces'
 export { useAgentActivity, useAgentActivityActions } from './useAgentActivity'

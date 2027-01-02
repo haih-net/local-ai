@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { fetchAgentDialog, fetchAgentDialogInferenceRequests } from './agents'
+import {
+  fetchAgentDialog,
+  fetchAgentDialogInferenceRequests,
+  fetchAgentDialogs,
+} from './agents'
+import type { AgentDialogSort } from './contracts'
 
 interface GraphqlRequest {
   readonly query: string
@@ -31,6 +36,74 @@ const stubGraphql = (
 describe('api/agents', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('передаёт явную сортировку, limit и offset в запрос тредов агента', async () => {
+    const dialogs = [
+      {
+        id: 'dialog-1',
+        agentId: 'agent-1',
+        title: 'Горячий тред',
+        preview: 'Привет',
+        createdAt: '2026-12-28T10:00:00.000Z',
+        updatedAt: '2026-12-28T10:05:00.000Z',
+        tokensUsed: 18400,
+      },
+    ]
+
+    const { request } = stubGraphql({ agentDialogs: dialogs })
+
+    await expect(
+      fetchAgentDialogs(
+        'agent-1',
+        {
+          field: 'TOKENS_USED',
+          direction: 'ASC',
+        },
+        { limit: 50, offset: 100 },
+      ),
+    ).resolves.toEqual(dialogs)
+    expect(request()?.query).toContain('$agentId: String\n')
+    expect(request()?.query).toContain('$sort: AgentDialogSortInput!')
+    expect(request()?.query).toContain('$offset: Int')
+    expect(request()?.query).toContain('sort: $sort')
+    expect(request()?.query).toContain('agentId')
+    expect(request()?.query).toContain('tokensUsed')
+    expect(request()?.variables).toEqual({
+      agentId: 'agent-1',
+      sort: { field: 'TOKENS_USED', direction: 'ASC' },
+      limit: 50,
+      offset: 100,
+    })
+  })
+
+  it('без agentId запрашивает общую ленту тредов всех агентов', async () => {
+    const { request } = stubGraphql({ agentDialogs: [] })
+
+    await fetchAgentDialogs(
+      undefined,
+      { field: 'UPDATED_AT', direction: 'DESC' },
+      { limit: 50, offset: 0 },
+    )
+
+    expect(request()?.variables).toEqual({
+      sort: { field: 'UPDATED_AT', direction: 'DESC' },
+      limit: 50,
+      offset: 0,
+    })
+    expect(request()?.variables).not.toHaveProperty('agentId')
+  })
+
+  it('не отправляет запрос agentDialogs без сортировки', async () => {
+    const { request } = stubGraphql({ agentDialogs: [] })
+
+    await expect(
+      fetchAgentDialogs('agent-1', undefined as unknown as AgentDialogSort, {
+        limit: 50,
+        offset: 0,
+      }),
+    ).rejects.toThrow('Запрос agentDialogs требует явную сортировку тредов')
+    expect(request()).toBeUndefined()
   })
 
   it('загружает диалог вместе с историей сообщений', async () => {

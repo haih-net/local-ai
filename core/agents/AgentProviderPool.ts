@@ -21,6 +21,12 @@ export interface AgentProviderPoolOptions {
   }
 }
 
+/** Менеджер Codex агента и идентификатор агента-владельца. */
+export interface AgentProviderManagerEntry {
+  readonly agentId: string
+  readonly manager: CoreCodexManager
+}
+
 /** Держит по провайдеру и менеджеру Codex на каждого настроенного агента. */
 export class AgentProviderPool {
   private readonly registry: AgentRegistry
@@ -114,6 +120,14 @@ export class AgentProviderPool {
   /** Возвращает менеджер Codex агента по его идентификатору провайдера. */
   managerFor(providerId: string): CoreCodexManager | undefined {
     return this.managers.get(providerId)
+  }
+
+  /** Возвращает менеджеры Codex всех настроенных агентов. */
+  listManagers(): readonly AgentProviderManagerEntry[] {
+    return [...this.managers].map(([agentId, manager]) => ({
+      agentId,
+      manager,
+    }))
   }
 
   /** Возвращает индивидуальные настройки агента для запроса к Codex. */

@@ -13,6 +13,20 @@ export interface CoreCodexThreadSummary {
   readonly updatedAt: string
   readonly originator: string | null
   readonly parentThreadId: string | null
+  readonly tokensUsed: number
+}
+
+/** Поле сортировки диалогов агента. */
+export type CoreAgentDialogSortField =
+  'updatedAt' | 'createdAt' | 'tokensUsed' | 'title'
+
+/** Направление сортировки диалогов агента. */
+export type CoreAgentDialogSortDirection = 'asc' | 'desc'
+
+/** Сортировка списка диалогов агента: задаётся вызывающей стороной явно. */
+export interface CoreAgentDialogSort {
+  readonly field: CoreAgentDialogSortField
+  readonly direction: CoreAgentDialogSortDirection
 }
 
 /**
@@ -85,16 +99,54 @@ function mapThread(raw: unknown): CoreCodexThreadSummary | null {
     originator: typeof raw.originator === 'string' ? raw.originator : null,
     parentThreadId:
       typeof raw.parentThreadId === 'string' ? raw.parentThreadId : null,
+    tokensUsed: 0,
   }
 }
 
-/** Сравнивает диалоги по убыванию даты обновления, при равенстве — по id. */
+/** Ключ сортировки диалога: значение выбранного поля треда. */
+function dialogSortKey(
+  thread: CoreCodexThreadSummary,
+  field: CoreAgentDialogSortField,
+): string | number {
+  switch (field) {
+    case 'updatedAt':
+      return thread.updatedAt
+    case 'createdAt':
+      return thread.createdAt
+    case 'tokensUsed':
+      return thread.tokensUsed
+    case 'title':
+      return (thread.title ?? thread.preview).toLowerCase()
+  }
+}
+
+/** Сравнивает два ключа одного поля: числа — численно, строки — по коду символов. */
+function compareSortKeys(
+  left: string | number,
+  right: string | number,
+): number {
+  if (left === right) {
+    return 0
+  }
+  if (typeof left === 'number' && typeof right === 'number') {
+    return left < right ? -1 : 1
+  }
+  return String(left) < String(right) ? -1 : 1
+}
+
+/** Сравнивает диалоги по выбранному полю и направлению; при равенстве — по id по возрастанию. */
 function compareDialogs(
   left: CoreCodexThreadSummary,
   right: CoreCodexThreadSummary,
+  sort: CoreAgentDialogSort,
 ): number {
-  if (left.updatedAt !== right.updatedAt) {
-    return left.updatedAt < right.updatedAt ? 1 : -1
+  const order = compareSortKeys(
+    dialogSortKey(left, sort.field),
+    dialogSortKey(right, sort.field),
+  )
+
+  if (order !== 0) {
+    return sort.direction === 'asc' ? order : -order
   }
   if (left.id === right.id) {
     return 0
@@ -102,20 +154,54 @@ function compareDialogs(
   return left.id < right.id ? -1 : 1
 }
 
+/** Треды одного агента для отбора диалогов: id агента и прочитанные треды. */
+export interface CoreAgentDialogSource {
+  readonly agentId: string
+  readonly threads: readonly CoreCodexThreadSummary[]
+}
+
+/** Диалог агента: сводка треда и id агента-владельца. */
+export interface CoreAgentDialog extends CoreCodexThreadSummary {
+  readonly agentId: string
+}
+
+/** Параметры выборки диалогов: необязательный фильтр по агенту, сортировка и страница. */
+export interface CoreAgentDialogsQuery {
+  /** Только диалоги этого агента; без значения — диалоги всех агентов. */
+  readonly agentId?: string
+  readonly sort: CoreAgentDialogSort
+  /** Смещение страницы: отрицательное значение считается нулём. */
+  readonly offset?: number
+  /** Размер страницы; без значения — все оставшиеся диалоги. */
+  readonly limit?: number
+}
+
 /**
- * Отбирает диалоги агента: треды с его originator без субагентских ответвлений,
- * сортирует по `updatedAt` desc и ограничивает выборку.
+ * Отбирает диалоги агентов: треды с originator агента без субагентских ответвлений,
+ * опционально только одного агента, сортирует по явно переданным полю и направлению
+ * и отдаёт страницу `offset`/`limit` после сортировки.
  */
 export function selectAgentDialogs(
-  threads: readonly CoreCodexThreadSummary[],
-  agentId: string,
-  limit?: number,
-): readonly CoreCodexThreadSummary[] {
-  const selected = threads
-    .filter((thread) => isAgentDialogThread(thread, agentId))
-    .sort(compareDialogs)
+  sources: readonly CoreAgentDialogSource[],
+  query: CoreAgentDialogsQuery,
+): readonly CoreAgentDialog[] {
+  const selected = sources
+    .filter(
+      (source) =>
+        query.agentId === undefined || source.agentId === query.agentId,
+    )
+    .flatMap((source) =>
+      source.threads
+        .filter((thread) => isAgentDialogThread(thread, source.agentId))
+        .map((thread) => ({ ...thread, agentId: source.agentId })),
+    )
+    .sort((left, right) => compareDialogs(left, right, query.sort))
 
-  return limit === undefined ? selected : selected.slice(0, Math.max(0, limit))
+  const offset = Math.max(0, Math.trunc(query.offset ?? 0))
+  if (query.limit === undefined) {
+    return selected.slice(offset)
+  }
+  return selected.slice(offset, offset + Math.max(0, Math.trunc(query.limit)))
 }
 
 /** Роль автора сообщения в истории диалога агента. */

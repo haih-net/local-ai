@@ -17,6 +17,7 @@ interface ThreadRow {
   readonly name: unknown
   readonly preview: unknown
   readonly parent_id: unknown
+  readonly tokens_used: unknown
 }
 
 /** Находит самый свежий файл состояния Codex в `CODEX_HOME`; null — файла нет. */
@@ -70,6 +71,14 @@ function unixSecondsToIso(value: unknown): string | null {
   return new Date(value * 1_000).toISOString()
 }
 
+/** Число использованных токенов; 0 — колонки нет или значение некорректно. */
+function tokensUsedOrZero(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return 0
+  }
+  return Math.trunc(value)
+}
+
 /** Непустой текст без лишних пробелов; null — пусто. */
 function trimmedOrNull(value: unknown): string | null {
   if (typeof value !== 'string') return null
@@ -102,6 +111,8 @@ export async function listCodexStateThreads(
         ? 't.first_user_message'
         : "''"
 
+    const tokensExpr = columns.has('tokens_used') ? 't.tokens_used' : 'NULL'
+
     const parentExpr = withParent ? 'e.parent_thread_id' : 'NULL'
     const parentJoin = withParent
       ? 'LEFT JOIN thread_spawn_edges AS e ON e.child_thread_id = t.id'
@@ -112,7 +123,7 @@ export async function listCodexStateThreads(
       .prepare(
         `SELECT t.id, t.created_at, t.updated_at, t.originator,
                 ${nameExpr} AS name, ${previewExpr} AS preview,
-                ${parentExpr} AS parent_id
+                ${parentExpr} AS parent_id, ${tokensExpr} AS tokens_used
            FROM threads AS t
            ${parentJoin}
            ${archivedWhere}
@@ -135,6 +146,7 @@ export async function listCodexStateThreads(
         originator: typeof row.originator === 'string' ? row.originator : null,
         parentThreadId:
           typeof row.parent_id === 'string' ? row.parent_id : null,
+        tokensUsed: tokensUsedOrZero(row.tokens_used),
       })
     }
     return threads

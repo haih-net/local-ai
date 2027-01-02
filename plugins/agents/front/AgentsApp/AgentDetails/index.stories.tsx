@@ -16,17 +16,21 @@ const agent: AgentSummary = {
 const dialogs: readonly AgentDialogSummary[] = [
   {
     id: 'dialog-fresh',
+    agentId: 'agent-main',
     title: 'Свежий диалог',
     preview: 'Проверь сборку и расскажи об ошибках',
     createdAt: '2026-12-28T09:00:00.000Z',
     updatedAt: '2026-12-28T09:00:00.000Z',
+    tokensUsed: 12400,
   },
   {
     id: 'dialog-old',
+    agentId: 'agent-main',
     title: null,
     preview: 'Обсудили релиз и дальнейшие шаги',
     createdAt: '2026-12-20T10:00:00.000Z',
     updatedAt: '2026-12-20T10:00:00.000Z',
+    tokensUsed: 3200,
   },
 ]
 
@@ -61,10 +65,12 @@ export const ДлинноеПревью: StoryObj<typeof meta> = {
       dialogs: [
         {
           id: 'dialog-long',
+          agentId: 'agent-main',
           title: null,
           preview: longPreview,
           createdAt: '2026-12-27T10:00:00.000Z',
           updatedAt: '2026-12-27T10:00:00.000Z',
+          tokensUsed: 88000,
         },
         ...dialogs,
       ],

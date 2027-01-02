@@ -38,7 +38,7 @@ function writeStateDb(
   const insert = db.prepare(
     `INSERT INTO threads (id, rollout_path, created_at, updated_at, tokens_used,
       originator, cwd, archived, name, title, preview)
-     VALUES (@id, @rolloutPath, @createdAt, @updatedAt, 0, @originator,
+     VALUES (@id, @rolloutPath, @createdAt, @updatedAt, @tokensUsed, @originator,
       '/repo', @archived, @name, NULL, @preview)`,
   )
 
@@ -47,6 +47,7 @@ function writeStateDb(
       rolloutPath: null,
       createdAt: 1_766_800_000,
       updatedAt: 1_766_800_000,
+      tokensUsed: 0,
       originator: null,
       archived: 0,
       name: null,
@@ -79,6 +80,7 @@ describe('listCodexStateThreads', () => {
           originator: 'local-ai-core:agent-1',
           name: 'Старый',
           preview: 'первый',
+          tokensUsed: 4200,
         },
         {
           id: 'thread-new',
@@ -119,8 +121,10 @@ describe('listCodexStateThreads', () => {
       updatedAt: new Date(1_766_800_100_000).toISOString(),
       originator: 'local-ai-core:agent-1',
       parentThreadId: null,
+      tokensUsed: 4200,
     })
     expect(threads[1]?.title).toBeNull()
+    expect(threads[1]?.tokensUsed).toBe(0)
   })
 
   it('читает родителя из thread_spawn_edges и не падает без таблицы', async () => {
@@ -171,6 +175,25 @@ describe('listCodexStateThreads', () => {
     } finally {
       await rm(otherHome, { recursive: true, force: true })
     }
+  })
+
+  it('отдаёт tokensUsed = 0, если колонки tokens_used в базе нет', async () => {
+    const db = new Database(join(home, 'state_3.sqlite'))
+    db.exec(`CREATE TABLE threads (
+      id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER,
+      originator TEXT, cwd TEXT, archived INTEGER, name TEXT, preview TEXT
+    )`)
+    db.prepare(
+      `INSERT INTO threads (id, rollout_path, created_at, updated_at, originator,
+        cwd, archived, name, preview)
+       VALUES ('no-tokens', NULL, 1_766_800_000, 1_766_800_100, NULL, '/repo', 0,
+        NULL, '')`,
+    ).run()
+    db.close()
+
+    const threads = await listCodexStateThreads(home)
+
+    expect(threads[0]?.tokensUsed).toBe(0)
   })
 
   it('возвращает пустой список, если базы состояния ещё нет', async () => {

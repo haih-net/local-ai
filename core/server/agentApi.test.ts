@@ -97,6 +97,7 @@ async function writeCodexStateThreads(
     readonly updatedAt: number
     readonly originator: string
     readonly parentThreadId?: string
+    readonly tokensUsed?: number
   }>,
 ): Promise<void> {
   await mkdir(home, { recursive: true })
@@ -113,7 +114,7 @@ async function writeCodexStateThreads(
     const insertThread = db.prepare(
       `INSERT INTO threads (id, rollout_path, created_at, updated_at, tokens_used,
         originator, cwd, archived, name, title, preview)
-       VALUES (@id, NULL, @createdAt, @updatedAt, 0, @originator, '/repo', 0,
+       VALUES (@id, NULL, @createdAt, @updatedAt, @tokensUsed, @originator, '/repo', 0,
         @name, NULL, @preview)`,
     )
 
@@ -126,6 +127,7 @@ async function writeCodexStateThreads(
         id: thread.id,
         createdAt: thread.createdAt,
         updatedAt: thread.updatedAt,
+        tokensUsed: thread.tokensUsed ?? 0,
         originator: thread.originator,
         name: thread.name,
         preview: thread.preview,
@@ -1908,7 +1910,7 @@ describe('GraphQL API агентов', () => {
     }
   })
 
-  it('agentDialogs отдаёт диалоги агента по originator, сортирует по updatedAt и ограничивает limit', async () => {
+  it('agentDialogs отдаёт диалоги агента по originator, сортирует по переданному sort и ограничивает limit', async () => {
     const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-dialogs-'))
     const binary = await createFakeCodex(root)
     const server = await createCoreServer({
@@ -1933,14 +1935,16 @@ describe('GraphQL API агентов', () => {
           preview: 'первый',
           createdAt: 1_766_800_000,
           updatedAt: 1_766_800_100,
+          tokensUsed: 500,
           originator: `local-ai-core:${firstAgentId}`,
         },
         {
           id: 'dialog-new',
           name: 'Новый диалог',
           preview: 'второй',
-          createdAt: 1_766_800_000,
+          createdAt: 1_766_800_200,
           updatedAt: 1_766_800_300,
+          tokensUsed: 100,
           originator: `local-ai-core:${firstAgentId}`,
         },
         {
@@ -1949,6 +1953,7 @@ describe('GraphQL API агентов', () => {
           preview: 'чужой',
           createdAt: 1_766_800_000,
           updatedAt: 1_766_800_400,
+          tokensUsed: 999,
           originator: 'local-ai-core:another-agent',
         },
         {
@@ -1957,32 +1962,44 @@ describe('GraphQL API агентов', () => {
           preview: 'подзадача',
           createdAt: 1_766_800_000,
           updatedAt: 1_766_800_500,
+          tokensUsed: 777,
           originator: `local-ai-core:${firstAgentId}`,
           parentThreadId: 'dialog-old',
         },
       ])
 
-      const dialogs = await queryGraphql<{
+      interface DialogsView {
         readonly agentDialogs: ReadonlyArray<{
           readonly id: string
+          readonly agentId: string
           readonly title: string | null
           readonly preview: string
           readonly createdAt: string
           readonly updatedAt: string
+          readonly tokensUsed: number
         }>
-      }>(
-        endpoint,
-        `query($agentId: String!) {
-          agentDialogs(agentId: $agentId) {
-            id
-            title
-            preview
-            createdAt
-            updatedAt
-          }
-        }`,
-        { agentId: firstAgentId },
-      )
+      }
+
+      const dialogsQuery = `query($agentId: String!, $field: AgentDialogSortField!, $direction: AgentDialogSortDirection!) {
+        agentDialogs(
+          agentId: $agentId
+          sort: { field: $field, direction: $direction }
+        ) {
+          id
+          agentId
+          title
+          preview
+          createdAt
+          updatedAt
+          tokensUsed
+        }
+      }`
+
+      const dialogs = await queryGraphql<DialogsView>(endpoint, dialogsQuery, {
+        agentId: firstAgentId,
+        field: 'UPDATED_AT',
+        direction: 'DESC',
+      })
 
       expect(dialogs.agentDialogs.map((dialog) => dialog.id)).toEqual([
         'dialog-new',
@@ -1990,18 +2007,66 @@ describe('GraphQL API агентов', () => {
       ])
       expect(dialogs.agentDialogs[0]).toEqual({
         id: 'dialog-new',
+        agentId: firstAgentId,
         title: 'Новый диалог',
         preview: 'второй',
-        createdAt: new Date(1_766_800_000_000).toISOString(),
+        createdAt: new Date(1_766_800_200_000).toISOString(),
         updatedAt: new Date(1_766_800_300_000).toISOString(),
+        tokensUsed: 100,
       })
+
+      const sortedIds = async (
+        field: string,
+        direction: string,
+      ): Promise<readonly string[]> => {
+        const data = await queryGraphql<DialogsView>(endpoint, dialogsQuery, {
+          agentId: firstAgentId,
+          field,
+          direction,
+        })
+
+        return data.agentDialogs.map((dialog) => dialog.id)
+      }
+
+      expect(await sortedIds('UPDATED_AT', 'ASC')).toEqual([
+        'dialog-old',
+        'dialog-new',
+      ])
+      expect(await sortedIds('CREATED_AT', 'DESC')).toEqual([
+        'dialog-new',
+        'dialog-old',
+      ])
+      expect(await sortedIds('CREATED_AT', 'ASC')).toEqual([
+        'dialog-old',
+        'dialog-new',
+      ])
+      expect(await sortedIds('TOKENS_USED', 'DESC')).toEqual([
+        'dialog-old',
+        'dialog-new',
+      ])
+      expect(await sortedIds('TOKENS_USED', 'ASC')).toEqual([
+        'dialog-new',
+        'dialog-old',
+      ])
+      expect(await sortedIds('TITLE', 'ASC')).toEqual([
+        'dialog-new',
+        'dialog-old',
+      ])
+      expect(await sortedIds('TITLE', 'DESC')).toEqual([
+        'dialog-old',
+        'dialog-new',
+      ])
 
       const limited = await queryGraphql<{
         readonly agentDialogs: ReadonlyArray<{ readonly id: string }>
       }>(
         endpoint,
         `query($agentId: String!) {
-          agentDialogs(agentId: $agentId, limit: 1) { id }
+          agentDialogs(
+            agentId: $agentId
+            sort: { field: TOKENS_USED, direction: ASC }
+            limit: 1
+          ) { id }
         }`,
         { agentId: firstAgentId },
       )
@@ -2010,11 +2075,24 @@ describe('GraphQL API агентов', () => {
         'dialog-new',
       ])
 
+      const withoutSort = await requestGraphql<unknown>(
+        endpoint,
+        `query($agentId: String!) { agentDialogs(agentId: $agentId) { id } }`,
+        { agentId: firstAgentId },
+      )
+
+      expect(withoutSort.errors?.[0]?.message).toContain('sort')
+
       const empty = await queryGraphql<{
         readonly agentDialogs: ReadonlyArray<{ readonly id: string }>
       }>(
         endpoint,
-        `query($agentId: String!) { agentDialogs(agentId: $agentId) { id } }`,
+        `query($agentId: String!) {
+          agentDialogs(
+            agentId: $agentId
+            sort: { field: UPDATED_AT, direction: DESC }
+          ) { id }
+        }`,
         { agentId: secondAgentId },
       )
 
@@ -2022,7 +2100,12 @@ describe('GraphQL API агентов', () => {
 
       const missing = await requestGraphql<unknown>(
         endpoint,
-        `{ agentDialogs(agentId: "no-such-agent") { id } }`,
+        `{
+          agentDialogs(
+            agentId: "no-such-agent"
+            sort: { field: UPDATED_AT, direction: DESC }
+          ) { id }
+        }`,
       )
 
       expect(missing.errors?.[0]).toMatchObject({
@@ -2034,6 +2117,142 @@ describe('GraphQL API агентов', () => {
       await rm(root, { recursive: true, force: true })
     }
   })
+})
+
+it('agentDialogs без agentId отдаёт ленту тредов всех агентов и страницу offset/limit', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-ai-agent-dialogs-feed-'))
+  const binary = await createFakeCodex(root)
+  const server = await createCoreServer({
+    port: 0,
+    pluginsRoot: root,
+    watchPlugins: false,
+    dataDir: join(root, 'data'),
+    rootDirectory: root,
+    database: createInMemoryDatabase(),
+    codex: { binary },
+  })
+
+  const endpoint = `${server.url}/api/graphql`
+  try {
+    const firstAgentId = await createTestAgent(endpoint)
+    const secondAgentId = await createAgentOnConfig(endpoint, 'Второй агент')
+
+    await writeCodexStateThreads(join(root, '.codex'), [
+      {
+        id: 'first-old',
+        name: 'Первый старый',
+        preview: 'первый',
+        createdAt: 1_766_800_000,
+        updatedAt: 1_766_800_100,
+        tokensUsed: 500,
+        originator: `local-ai-core:${firstAgentId}`,
+      },
+      {
+        id: 'first-new',
+        name: 'Первый новый',
+        preview: 'второй',
+        createdAt: 1_766_800_000,
+        updatedAt: 1_766_800_300,
+        tokensUsed: 100,
+        originator: `local-ai-core:${firstAgentId}`,
+      },
+      {
+        id: 'second-only',
+        name: 'Второго агента',
+        preview: 'третий',
+        createdAt: 1_766_800_000,
+        updatedAt: 1_766_800_200,
+        tokensUsed: 900,
+        originator: `local-ai-core:${secondAgentId}`,
+      },
+      {
+        id: 'foreign',
+        name: 'Чужой',
+        preview: 'чужой',
+        createdAt: 1_766_800_000,
+        updatedAt: 1_766_800_400,
+        tokensUsed: 999,
+        originator: 'local-ai-core:another-agent',
+      },
+      {
+        id: 'sub',
+        name: 'Субагент',
+        preview: 'подзадача',
+        createdAt: 1_766_800_000,
+        updatedAt: 1_766_800_500,
+        tokensUsed: 777,
+        originator: `local-ai-core:${firstAgentId}`,
+        parentThreadId: 'first-old',
+      },
+    ])
+
+    interface FeedView {
+      readonly agentDialogs: ReadonlyArray<{
+        readonly id: string
+        readonly agentId: string
+      }>
+    }
+
+    const feedQuery = `query($offset: Int, $limit: Int, $agentId: String) {
+      agentDialogs(
+        agentId: $agentId
+        sort: { field: UPDATED_AT, direction: DESC }
+        offset: $offset
+        limit: $limit
+      ) { id agentId }
+    }`
+
+    const feed = await queryGraphql<FeedView>(endpoint, feedQuery, {})
+
+    expect(feed.agentDialogs).toEqual([
+      { id: 'first-new', agentId: firstAgentId },
+      { id: 'second-only', agentId: secondAgentId },
+      { id: 'first-old', agentId: firstAgentId },
+    ])
+
+    const filtered = await queryGraphql<FeedView>(endpoint, feedQuery, {
+      agentId: secondAgentId,
+    })
+
+    expect(filtered.agentDialogs).toEqual([
+      { id: 'second-only', agentId: secondAgentId },
+    ])
+
+    const page = await queryGraphql<FeedView>(endpoint, feedQuery, {
+      offset: 1,
+      limit: 1,
+    })
+
+    expect(page.agentDialogs).toEqual([
+      { id: 'second-only', agentId: secondAgentId },
+    ])
+
+    const beyond = await queryGraphql<FeedView>(endpoint, feedQuery, {
+      offset: 10,
+      limit: 5,
+    })
+
+    expect(beyond.agentDialogs).toEqual([])
+
+    const negativeOffset = await queryGraphql<FeedView>(endpoint, feedQuery, {
+      offset: -5,
+      limit: 1,
+    })
+
+    expect(negativeOffset.agentDialogs).toEqual([
+      { id: 'first-new', agentId: firstAgentId },
+    ])
+
+    const withoutSort = await requestGraphql<unknown>(
+      endpoint,
+      '{ agentDialogs { id } }',
+    )
+
+    expect(withoutSort.errors?.[0]?.message).toContain('sort')
+  } finally {
+    await server.close()
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 it('agentDialog отдаёт историю треда агента и последние сообщения по limit', async () => {
@@ -2106,6 +2325,7 @@ it('agentDialog отдаёт историю треда агента и посл�
     const dialog = await queryGraphql<{
       readonly agentDialog: {
         readonly id: string
+        readonly agentId: string
         readonly title: string | null
         readonly createdAt: string
         readonly updatedAt: string
@@ -2120,6 +2340,7 @@ it('agentDialog отдаёт историю треда агента и посл�
       `query($agentId: String!, $dialogId: String!) {
           agentDialog(agentId: $agentId, dialogId: $dialogId) {
             id
+            agentId
             title
             createdAt
             updatedAt
@@ -2132,6 +2353,7 @@ it('agentDialog отдаёт историю треда агента и посл�
 
     expect(dialog.agentDialog).toEqual({
       id: 'dialog-new',
+      agentId,
       title: 'Новый диалог',
       createdAt: new Date(1_766_800_000_000).toISOString(),
       updatedAt: new Date(1_766_800_300_000).toISOString(),

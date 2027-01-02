@@ -58,12 +58,6 @@ export interface AgentsAppAgentDetailsSettingsProps {
   readonly onCloseSettings: () => void
 }
 
-/** Свойства одной строки списка диалогов агента. */
-export interface AgentsAppAgentDetailsDialogsItemProps {
-  readonly dialog: AgentDialogSummary
-  readonly onOpen: (dialogId: string) => void
-}
-
 /** Свойства блока диалогов агента. */
 export interface AgentsAppAgentDialogsProps {
   readonly dialogsState: AgentsAppAgentDialogsState

@@ -4,7 +4,10 @@ import { GraphQLError } from 'graphql'
 import type { AgentTaskRuntime } from '../agents/AgentTaskRuntime'
 import type { AgentActivityBus } from '../agents/AgentActivityBus'
 import type { AgentMessageRuntime } from '../agents/AgentMessageRuntime'
-import type { AgentProviderPool } from '../agents/AgentProviderPool'
+import type {
+  AgentProviderPool,
+  AgentProviderManagerEntry,
+} from '../agents/AgentProviderPool'
 import type {
   AgentConfigService,
   AgentConfigState,
@@ -15,6 +18,8 @@ import type { Agent } from '../agents/AgentService'
 import { CoreCodexThreadNotFoundError } from '../codex/CoreCodexManager'
 import {
   selectAgentDialogs,
+  type CoreAgentDialogSort,
+  type CoreAgentDialogSource,
   type CoreCodexThreadMessage,
   type CoreCodexThreadSummary,
 } from '../codex/codexThreads'
@@ -71,8 +76,9 @@ interface AgentSchemaView {
   readonly configurationFolder: string | null
 }
 
-/** Диалог агента для GraphQL: метаданные треда и сообщения переписки. */
+/** Диалог агента для GraphQL: метаданные треда, id агента и сообщения переписки. */
 interface AgentDialogView extends CoreCodexThreadSummary {
+  readonly agentId: string
   readonly messages: readonly CoreCodexThreadMessage[]
   /** Предупреждение, если часть истории не удалось прочитать. */
   readonly warning?: string
@@ -347,6 +353,38 @@ export const createCoreSchema = ({
       MESSAGE: { value: 'message' },
       TASK: { value: 'task' },
     } as const,
+  })
+
+  const agentDialogSortField = builder.enumType('AgentDialogSortField', {
+    values: {
+      UPDATED_AT: { value: 'updatedAt' },
+      CREATED_AT: { value: 'createdAt' },
+      TOKENS_USED: { value: 'tokensUsed' },
+      TITLE: { value: 'title' },
+    } as const,
+  })
+
+  const agentDialogSortDirection = builder.enumType(
+    'AgentDialogSortDirection',
+    {
+      values: {
+        ASC: { value: 'asc' },
+        DESC: { value: 'desc' },
+      } as const,
+    },
+  )
+
+  const agentDialogSortInput = builder.inputType('AgentDialogSortInput', {
+    fields: (input) => ({
+      field: input.field({
+        type: agentDialogSortField,
+        required: true,
+      }),
+      direction: input.field({
+        type: agentDialogSortDirection,
+        required: true,
+      }),
+    }),
   })
 
   const agentActor = builder.objectRef<AgentTask['initiator']>('AgentActor')
@@ -742,6 +780,7 @@ export const createCoreSchema = ({
 
   agentDialogRef.implement({
     fields: (field) => ({
+      agentId: field.string({ resolve: (dialog) => dialog.agentId }),
       createdAt: field.string({ resolve: (dialog) => dialog.createdAt }),
       id: field.string({ resolve: (dialog) => dialog.id }),
       messages: field.field({
@@ -754,6 +793,7 @@ export const createCoreSchema = ({
         nullable: true,
         resolve: (dialog) => dialog.title,
       }),
+      tokensUsed: field.int({ resolve: (dialog) => dialog.tokensUsed }),
       updatedAt: field.string({ resolve: (dialog) => dialog.updatedAt }),
       warning: field.string({
         nullable: true,
@@ -929,42 +969,30 @@ export const createCoreSchema = ({
       agentDialogs: field.field({
         type: [agentDialogRef],
         args: {
-          agentId: field.arg({ type: 'String', required: true }),
+          agentId: field.arg({ type: 'String' }),
+          sort: field.arg({ type: agentDialogSortInput, required: true }),
           limit: field.arg({ type: 'Int' }),
+          offset: field.arg({ type: 'Int' }),
         },
         resolve: (_parent, args) =>
           executeAgentCommand(async () => {
-            const service = requireAgentService(agentService)
-            const agent = await service.get(args.agentId)
-            if (agent === undefined) {
-              throw new GraphQLError(`Агент ${args.agentId} не найден`, {
-                extensions: { code: 'not_found' },
-              })
-            }
-            const manager = requireAgentProviderPool(
-              agentProviderPool,
-            ).managerFor(agent.id)
+            const sources = await resolveAgentDialogSources({
+              pool: requireAgentProviderPool(agentProviderPool),
+              service: requireAgentService(agentService),
+              agentId: args.agentId,
+            })
 
-            if (manager === undefined) {
-              throw new GraphQLError(
-                `Не удалось получить диалоги агента: провайдер Codex для агента ${agent.id} не настроен`,
-                { extensions: { code: 'adapter_error' } },
-              )
-            }
-            let threads: readonly CoreCodexThreadSummary[]
-            try {
-              threads = await manager.listThreads()
-            } catch (error) {
-              throw new GraphQLError(
-                `Не удалось получить диалоги агента: ${error instanceof Error ? error.message : String(error)}`,
-                { extensions: { code: 'adapter_error' } },
-              )
-            }
-            return selectAgentDialogs(
-              threads,
-              agent.id,
-              normalizeAgentDialogsLimit(args.limit),
-            ).map((dialog) => ({ ...dialog, messages: [] }))
+            return selectAgentDialogs(sources, {
+              ...(args.agentId === undefined || args.agentId === null
+                ? {}
+                : { agentId: args.agentId }),
+              sort: {
+                field: args.sort.field,
+                direction: args.sort.direction,
+              } satisfies CoreAgentDialogSort,
+              offset: normalizeAgentDialogsOffset(args.offset),
+              limit: normalizeAgentDialogsLimit(args.limit),
+            }).map((dialog) => ({ ...dialog, messages: [] }))
           }),
       }),
       agentDialog: field.field({
@@ -1003,6 +1031,7 @@ export const createCoreSchema = ({
 
               return {
                 ...history.thread,
+                agentId: agent.id,
                 messages: history.messages,
                 ...(history.warning === undefined
                   ? {}
@@ -1689,12 +1718,77 @@ function requireAgentProviderPool(
   return pool
 }
 
+/**
+ * Собирает треды для списка диалогов: одного агента или всех агентов пула,
+ * у которых есть менеджер Codex.
+ */
+async function resolveAgentDialogSources(options: {
+  readonly pool: AgentProviderPool
+  readonly service: AgentService
+  readonly agentId: string | null | undefined
+}): Promise<readonly CoreAgentDialogSource[]> {
+  if (options.agentId !== undefined && options.agentId !== null) {
+    const agent = await options.service.get(options.agentId)
+    if (agent === undefined) {
+      throw new GraphQLError(`Агент ${options.agentId} не найден`, {
+        extensions: { code: 'not_found' },
+      })
+    }
+    const manager = options.pool.managerFor(agent.id)
+    if (manager === undefined) {
+      throw new GraphQLError(
+        `Не удалось получить диалоги агента: провайдер Codex для агента ${agent.id} не настроен`,
+        { extensions: { code: 'adapter_error' } },
+      )
+    }
+    return [
+      {
+        agentId: agent.id,
+        threads: await listAgentDialogThreads(manager, agent.id),
+      },
+    ]
+  }
+
+  const entries: readonly AgentProviderManagerEntry[] =
+    options.pool.listManagers()
+
+  return Promise.all(
+    entries.map(async ({ agentId, manager }) => ({
+      agentId,
+      threads: await listAgentDialogThreads(manager, agentId),
+    })),
+  )
+}
+
+/** Читает треды агента из Codex; сбой чтения — ошибка GraphQL adapter_error. */
+async function listAgentDialogThreads(
+  manager: AgentProviderManagerEntry['manager'],
+  agentId: string,
+): Promise<readonly CoreCodexThreadSummary[]> {
+  try {
+    return await manager.listThreads()
+  } catch (error) {
+    throw new GraphQLError(
+      `Не удалось получить диалоги агента ${agentId}: ${error instanceof Error ? error.message : String(error)}`,
+      { extensions: { code: 'adapter_error' } },
+    )
+  }
+}
+
 /** Ограничивает размер списка диалогов: по умолчанию 50, максимум 200. */
 function normalizeAgentDialogsLimit(raw: number | null | undefined): number {
   if (raw === undefined || raw === null) {
     return 50
   }
   return Math.min(Math.max(Math.trunc(raw), 1), 200)
+}
+
+/** Смещение страницы диалогов: по умолчанию 0, отрицательное значение считается нулём. */
+function normalizeAgentDialogsOffset(raw: number | null | undefined): number {
+  if (raw === undefined || raw === null) {
+    return 0
+  }
+  return Math.max(Math.trunc(raw), 0)
 }
 
 /** Ограничивает число сообщений истории диалога: по умолчанию 100, максимум 500. */

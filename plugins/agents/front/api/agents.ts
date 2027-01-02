@@ -6,6 +6,8 @@ import {
 import type {
   AgentDialog,
   AgentDialogMessageRole,
+  AgentDialogPage,
+  AgentDialogSort,
   AgentDialogSummary,
   AgentInferenceRequest,
   AgentSummary,
@@ -61,16 +63,31 @@ const DELETE_AGENT_MUTATION = `mutation DeleteAgent($id: String!) {
   deleteAgent(id: $id)
 }`
 
+/** Размер страницы списка тредов, который фронт всегда передаёт явно. */
+export const AGENT_DIALOGS_PAGE_LIMIT = 50
+
 const AGENT_DIALOG_FIELDS = `
   id
+  agentId
   title
   preview
   createdAt
   updatedAt
+  tokensUsed
 `
 
-const AGENT_DIALOGS_QUERY = `query AgentDialogs($agentId: String!, $limit: Int) {
-  agentDialogs(agentId: $agentId, limit: $limit) {
+const AGENT_DIALOGS_QUERY = `query AgentDialogs(
+  $agentId: String
+  $sort: AgentDialogSortInput!
+  $limit: Int
+  $offset: Int
+) {
+  agentDialogs(
+    agentId: $agentId
+    sort: $sort
+    limit: $limit
+    offset: $offset
+  ) {
     ${AGENT_DIALOG_FIELDS}
   }
 }`
@@ -169,22 +186,43 @@ function readMessageRole(role: string): AgentDialogMessageRole {
   return role === 'assistant' ? 'assistant' : 'user'
 }
 
-/** Загружает список диалогов агента, отсортированный ядром по updatedAt. */
+/**
+ * Собирает переменные запроса тредов: не пускает запрос без явной сортировки,
+ * всегда передаёт `limit` и `offset`, а `agentId` — только когда задан фильтр.
+ */
+function buildDialogsVariables(
+  agentId: string | undefined,
+  sort: AgentDialogSort,
+  page: AgentDialogPage,
+): Readonly<Record<string, unknown>> {
+  const field: string | undefined = sort?.field
+  const direction: string | undefined = sort?.direction
+
+  if (field === undefined || direction === undefined) {
+    throw new Error('Запрос agentDialogs требует явную сортировку тредов')
+  }
+
+  return {
+    ...(agentId === undefined ? {} : { agentId }),
+    sort: { field, direction },
+    limit: page.limit,
+    offset: page.offset,
+  }
+}
+
+/**
+ * Загружает страницу тредов в порядке явно переданной сортировки: без `agentId` —
+ * общую ленту всех агентов, с `agentId` — только треды выбранного агента.
+ */
 export async function fetchAgentDialogs(
-  agentId: string,
-  limit?: number,
+  agentId: string | undefined,
+  sort: AgentDialogSort,
+  page: AgentDialogPage,
   signal?: AbortSignal,
 ): Promise<readonly AgentDialogSummary[]> {
   const data = await requestGraphql<{
     readonly agentDialogs: readonly AgentDialogSummary[]
-  }>(
-    AGENT_DIALOGS_QUERY,
-    {
-      agentId,
-      ...(limit === undefined ? {} : { limit }),
-    },
-    signal,
-  )
+  }>(AGENT_DIALOGS_QUERY, buildDialogsVariables(agentId, sort, page), signal)
 
   return data.agentDialogs
 }

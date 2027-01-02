@@ -1,4 +1,11 @@
-import { Bot, ListTodo, ScrollText, Settings2, Users } from 'lucide-react'
+import {
+  Bot,
+  ListTodo,
+  MessagesSquare,
+  ScrollText,
+  Settings2,
+  Users,
+} from 'lucide-react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { AgentActivityProvider } from './ActivityProvider'
@@ -8,6 +15,7 @@ import { ConfigsApp } from './ConfigsApp'
 import { MainAgentApp } from './MainAgentApp'
 import { ModelRequestsApp } from './ModelRequestsApp'
 import { TaskManagerApp } from './TaskManagerApp'
+import { ThreadsApp } from './ThreadsApp'
 import { agentsPlugin } from '.'
 
 describe('agentsPlugin', () => {
@@ -63,6 +71,13 @@ describe('agentsPlugin', () => {
       description: 'Полные запросы диалога к модели из trace-бандлов',
       icon: ScrollText,
       component: ModelRequestsApp,
+    })
+    expect(registerSystemApp).toHaveBeenNthCalledWith(6, {
+      id: 'threads',
+      title: 'Треды',
+      description: 'Треды сообщений агента: даты, токены и сортировка',
+      icon: MessagesSquare,
+      component: ThreadsApp,
     })
   })
 })

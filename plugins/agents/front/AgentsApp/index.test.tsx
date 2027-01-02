@@ -38,6 +38,7 @@ import { SnackbarProvider } from '../SnackbarProvider'
 import { AgentsApp } from '.'
 
 vi.mock('../api/agents', () => ({
+  AGENT_DIALOGS_PAGE_LIMIT: 50,
   fetchAgents: vi.fn(),
   fetchAgentDialogs: vi.fn(),
   createAgent: vi.fn(),
@@ -137,18 +138,22 @@ const createdAgent: AgentSummary = {
 
 const oldDialog: AgentDialogSummary = {
   id: 'dialog-old',
+  agentId: 'agent-main',
   title: 'Старый диалог',
   preview: 'Обсудили релиз',
   createdAt: '2026-12-20T10:00:00.000Z',
   updatedAt: '2026-12-20T10:00:00.000Z',
+  tokensUsed: 4200,
 }
 
 const freshDialog: AgentDialogSummary = {
   id: 'dialog-fresh',
+  agentId: 'agent-main',
   title: 'Свежий диалог',
   preview: 'Проверь сборку',
   createdAt: '2026-12-28T09:00:00.000Z',
   updatedAt: '2026-12-28T09:00:00.000Z',
+  tokensUsed: 15800,
 }
 
 const schema: AgentConfigSchema = {
@@ -215,7 +220,7 @@ describe('AgentsApp', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mockedFetchAgents.mockResolvedValue([mainAgent, localAgent])
-    mockedFetchAgentDialogs.mockResolvedValue([oldDialog, freshDialog])
+    mockedFetchAgentDialogs.mockResolvedValue([freshDialog, oldDialog])
     mockedFetchConfigs.mockResolvedValue([mainConfig, localConfig])
     mockedFetchConfig.mockImplementation(async (id: string) =>
       id === mainConfig.id ? mainConfig : localConfig,
@@ -270,7 +275,14 @@ describe('AgentsApp', () => {
     ).not.toBeInTheDocument()
 
     await waitFor(() => {
-      expect(mockedFetchAgentDialogs).toHaveBeenLastCalledWith('agent-local')
+      expect(mockedFetchAgentDialogs).toHaveBeenLastCalledWith(
+        'agent-local',
+        {
+          field: 'UPDATED_AT',
+          direction: 'DESC',
+        },
+        { limit: 50, offset: 0 },
+      )
     })
 
     const dialogsList = await screen.findByRole('list', {
@@ -295,6 +307,22 @@ describe('AgentsApp', () => {
       params: { agentId: 'agent-local', sessionId: 'dialog-old' },
     })
     window.removeEventListener(OPEN_SYSTEM_APP_EVENT, openSystemApp)
+  })
+
+  it('показывает диалоги в порядке сервера и не сортирует их на клиенте', async () => {
+    mockedFetchAgentDialogs.mockResolvedValue([oldDialog, freshDialog])
+
+    render(<AgentsApp />)
+
+    const dialogsList = await screen.findByRole('list', {
+      name: 'Диалоги агента',
+    })
+
+    const dialogTexts = within(dialogsList)
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+
+    expect(dialogTexts).toEqual(['Обсудили релиз', 'Проверь сборку'])
   })
 
   it('открывает новый диалог с новым токеном', async () => {

@@ -89,10 +89,12 @@ const localAgent: AgentSummary = {
 
 const dialogHistory: AgentDialog = {
   id: 'dialog-42',
+  agentId: 'agent-main',
   title: 'Старый диалог',
   preview: 'Как дела?',
   createdAt: '2026-12-20T10:00:00.000Z',
   updatedAt: '2026-12-20T10:05:00.000Z',
+  tokensUsed: 5400,
   messages: [
     {
       role: 'user',

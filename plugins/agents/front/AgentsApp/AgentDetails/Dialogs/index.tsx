@@ -1,9 +1,11 @@
 import type React from 'react'
+import { useCallback } from 'react'
 
 import { Button } from '@local-ai/ui-kit'
 
+import { AgentDialogRow } from '../../../AgentDialogRow'
+import type { AgentDialogSummary } from '../../../api/contracts'
 import type { AgentsAppAgentDialogsProps } from '../../interfaces'
-import { AgentsAppAgentDetailsDialogsItem } from './Item'
 import {
   AgentsAppAgentDetailsDialogsActionsStyled,
   AgentsAppAgentDetailsDialogsErrorStyled,
@@ -18,6 +20,14 @@ import {
 export const AgentsAppAgentDetailsDialogs: React.FC<
   AgentsAppAgentDialogsProps
 > = ({ dialogsState, onOpenDialog, onNewDialog, onRetry }) => {
+  /** Открывает диалог по нажатию на его текст. */
+  const handleOpenDialog = useCallback(
+    (dialog: AgentDialogSummary): void => {
+      onOpenDialog(dialog.id)
+    },
+    [onOpenDialog],
+  )
+
   return (
     <AgentsAppAgentDetailsDialogsStyled>
       <AgentsAppAgentDetailsDialogsHeaderStyled>
@@ -54,10 +64,7 @@ export const AgentsAppAgentDetailsDialogs: React.FC<
         <AgentsAppAgentDetailsDialogsListStyled aria-label="Диалоги агента">
           {dialogsState.dialogs.map((dialog) => (
             <li key={dialog.id}>
-              <AgentsAppAgentDetailsDialogsItem
-                dialog={dialog}
-                onOpen={onOpenDialog}
-              />
+              <AgentDialogRow dialog={dialog} onOpen={handleOpenDialog} />
             </li>
           ))}
         </AgentsAppAgentDetailsDialogsListStyled>

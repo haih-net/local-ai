@@ -141,6 +141,20 @@ describe('AgentProviderPool', () => {
     await pool.close()
   })
 
+  it('перечисляет менеджеры всех настроенных агентов для ленты диалогов', async () => {
+    const { pool } = createPool()
+    pool.sync([agent('a1', 'Первый'), agent('a2', 'Второй')], [globalConfig])
+
+    const entries = pool.listManagers()
+
+    expect(entries.map((entry) => entry.agentId)).toEqual(['a1', 'a2'])
+    expect(entries.map((entry) => entry.manager)).toEqual([
+      pool.managerFor('a1'),
+      pool.managerFor('a2'),
+    ])
+    await pool.close()
+  })
+
   it('хранит config.toml конфигурации отдельно от личных настроек агента', async () => {
     const { pool } = createPool()
     const documents = new Map([

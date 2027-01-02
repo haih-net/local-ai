@@ -36,6 +36,7 @@ import {
 import { getDatabase, migrateDatabase } from './database'
 import { createImagesMiddleware } from './images/createImagesMiddleware'
 import { createCoreSchema } from './schema'
+import { createTechRouter } from './tech/createTechRouter'
 import { ServerPluginRuntime } from './ServerPluginRuntime'
 
 interface CoreServerOptions {
@@ -246,6 +247,7 @@ export const createCoreServer = async (
     response.json({ status: 'ok' })
   })
   app.use('/images', createImagesMiddleware({ rootDirectory }))
+  app.use('/tech', createTechRouter({ rootDirectory }))
   app.use(graphqlPath, express.json(), expressMiddleware(apollo))
   app.post(
     '/agents/stream',

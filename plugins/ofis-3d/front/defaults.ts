@@ -4,6 +4,3 @@ export const DEFAULT_OFIS3D_AVATAR_URL =
 
 /** Папка с аватарами агентов по id: `/images/generated/avatars/<agentId>.glb`. */
 export const OFIS3D_AVATARS_BASE_URL = '/images/generated/avatars'
-
-/** Папка со спрайт-листами кадровой анимации: `/images/generated/avatars/sheets/<agentId>-<клип>-sheet.png`. */
-export const OFIS3D_AVATAR_SHEETS_BASE_URL = '/images/generated/avatars/sheets'

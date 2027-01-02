@@ -28,33 +28,3 @@ export interface Ofis3dAvatarUrlOptions {
 export interface Ofis3dResolvedAgent extends Ofis3dAgent {
   readonly avatarUrl: string
 }
-
-/** Запись манифеста спрайт-листов (`storage/images/generated/avatars/sheets/index.json`). */
-export interface Ofis3dAvatarSheetEntry {
-  readonly id: string
-  readonly name: string
-  readonly agentId: string | null
-  readonly clip: string
-  readonly frames: number
-  readonly fps: number
-  readonly frameWidth: number
-  readonly frameHeight: number
-  readonly sheet: string
-  readonly model: string
-  readonly costRub: number | null
-  readonly source: string | null
-  readonly createdAt: string
-}
-
-/** Найденный спрайт-лист аватара: адрес полосы, число кадров и темп. */
-export interface Ofis3dAvatarSheet {
-  readonly url: string
-  readonly frames: number
-  readonly fps: number
-}
-
-/** Параметры поиска спрайт-листа агента. */
-export interface Ofis3dAvatarSheetOptions {
-  /** Базовый адрес папки со спрайт-листами по id агента. */
-  readonly baseUrl?: string
-}

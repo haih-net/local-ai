@@ -8,9 +8,7 @@ import { Ofis3dSceneMarker } from '../Marker'
 import { Ofis3dSceneAvatarBoundary } from './Boundary'
 import { useOfis3dAvatarMotion } from './hooks/useOfis3dAvatarMotion'
 import { Ofis3dSceneAvatarLabel } from './Label'
-import { useOfis3dAvatarSheet } from './hooks/useOfis3dAvatarSheet'
 import { Ofis3dSceneAvatarModel } from './Model'
-import { Ofis3dSceneAvatarSprite } from './Sprite'
 import type { Ofis3dSceneAvatarProps } from './interfaces'
 
 /** Доли тайла под кольцо подсветки выбранного: вокруг ног, шире маркера цели. */
@@ -18,8 +16,8 @@ const SELECTION_INNER_RATIO = 0.4
 const SELECTION_OUTER_RATIO = 0.52
 
 /**
- * Аватар агента на полу комнаты: спрайт-лист кадров (если он есть у агента),
- * иначе GLB-модель со скелетом, подпись имени и подсветка выбора. Идёт к точке пола по прямой и поворачивается лицом по
+ * Аватар агента на полу комнаты: GLB-модель со скелетом, подпись имени и
+ * подсветка выбора. Идёт к точке пола по прямой и поворачивается лицом по
  * движению (модель смотрит вдоль +Z), клип (`idle`/`walk`) выбирается из
  * `resolveOfis3dAvatarClip`, а скорость клипа ходьбы подгоняется под скорость
  * движения — ноги не скользят. Клик по аватару в сцене находит его по
@@ -45,7 +43,6 @@ export const Ofis3dSceneAvatar: React.FC<Ofis3dSceneAvatarProps> = ({
   })
 
   const walkTimeScale = resolveOfis3dAvatarWalkTimeScale({ speed, height })
-  const sheet = useOfis3dAvatarSheet(agentId, clip)
 
   return (
     <group
@@ -64,16 +61,12 @@ export const Ofis3dSceneAvatar: React.FC<Ofis3dSceneAvatarProps> = ({
         />
       ) : null}
       <Ofis3dSceneAvatarBoundary height={height}>
-        {sheet === undefined ? null : sheet === null ? (
-          <Ofis3dSceneAvatarModel
-            modelUrl={avatarUrl}
-            height={height}
-            clip={clip}
-            walkTimeScale={walkTimeScale}
-          />
-        ) : (
-          <Ofis3dSceneAvatarSprite sheet={sheet} clip={clip} height={height} />
-        )}
+        <Ofis3dSceneAvatarModel
+          modelUrl={avatarUrl}
+          height={height}
+          clip={clip}
+          walkTimeScale={walkTimeScale}
+        />
       </Ofis3dSceneAvatarBoundary>
       {name === undefined ? null : (
         <Ofis3dSceneAvatarLabel
